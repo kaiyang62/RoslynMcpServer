@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Modern.Core/Modern.Core.csproj" />
+    <Project Path="src/Modern.App/Modern.App.csproj" />
+    <Project Path="src/Modern.Shared/Modern.Shared.csproj" />
+  </Folder>
+  <Folder Name="/legacy/">
+    <Project Path="legacy/Legacy.Lib/Legacy.Lib.csproj" Type="Classic C#" />
+    <Project Path="legacy/Legacy.App/Legacy.App.csproj" Type="Classic C#" />
+  </Folder>
+</Solution>

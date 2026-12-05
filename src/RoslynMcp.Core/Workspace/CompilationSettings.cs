@@ -1,0 +1,82 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using RoslynMcp.Core.ProjectSystem;
+using RoslynMcp.Core.References;
+
+namespace RoslynMcp.Core.Workspace;
+
+/// <summary>Maps project properties onto Roslyn compilation and parse options.</summary>
+public static class CompilationSettings
+{
+    public static CSharpParseOptions CreateParseOptions(ProjectDefinition project)
+    {
+        var options = new CSharpParseOptions(
+            languageVersion: ResolveLanguageVersion(project),
+            documentationMode: DocumentationMode.Parse,
+            preprocessorSymbols: project.DefineConstants);
+
+        var interceptors = OptInGenerators.InterceptorNamespaces(project);
+        return interceptors.Count == 0
+            ? options
+            : options.WithFeatures([new KeyValuePair<string, string>("InterceptorsNamespaces", string.Join(';', interceptors))]);
+    }
+
+    public static CSharpCompilationOptions CreateCompilationOptions(ProjectDefinition project)
+    {
+        var options = new CSharpCompilationOptions(
+            ResolveOutputKind(project.OutputType),
+            allowUnsafe: project.AllowUnsafeBlocks,
+            nullableContextOptions: ResolveNullable(project.Nullable),
+            specificDiagnosticOptions: ResolveNoWarn(project.GetProperty("NoWarn")));
+
+        return project.TargetFramework.Family == TargetFrameworkFamily.NetFramework
+            ? options.WithAssemblyIdentityComparer(DesktopAssemblyIdentityComparer.Default)
+            : options;
+    }
+
+    /// <summary>Uses LangVersion when set, otherwise the C# version the SDK picks for the framework.</summary>
+    public static LanguageVersion ResolveLanguageVersion(ProjectDefinition project)
+    {
+        if (project.LangVersion is { } explicitVersion && LanguageVersionFacts.TryParse(explicitVersion, out var parsed))
+        {
+            return parsed;
+        }
+
+        var framework = project.TargetFramework;
+        var defaultVersion = framework.Family switch
+        {
+            TargetFrameworkFamily.NetCore when framework.Version.Major >= 5 => (framework.Version.Major + 4).ToString(System.Globalization.CultureInfo.InvariantCulture),
+            TargetFrameworkFamily.NetCore when framework.Version.Major == 3 => "8",
+            TargetFrameworkFamily.NetStandard when framework.Version >= new Version(2, 1) => "8",
+            TargetFrameworkFamily.Unknown => "latest",
+            _ => "7.3",
+        };
+
+        return LanguageVersionFacts.TryParse(defaultVersion, out var version) ? version : LanguageVersion.Latest;
+    }
+
+    private static OutputKind ResolveOutputKind(string outputType) => outputType.ToUpperInvariant() switch
+    {
+        "EXE" => OutputKind.ConsoleApplication,
+        "WINEXE" => OutputKind.WindowsApplication,
+        _ => OutputKind.DynamicallyLinkedLibrary,
+    };
+
+    private static NullableContextOptions ResolveNullable(string? nullable) => nullable?.ToUpperInvariant() switch
+    {
+        "ENABLE" => NullableContextOptions.Enable,
+        "WARNINGS" => NullableContextOptions.Warnings,
+        "ANNOTATIONS" => NullableContextOptions.Annotations,
+        _ => NullableContextOptions.Disable,
+    };
+
+    /// <summary>Both the .NET SDK and legacy Microsoft.CSharp.targets suppress these assembly-unification warnings.</summary>
+    private const string DefaultNoWarn = "1701;1702";
+
+    private static Dictionary<string, ReportDiagnostic> ResolveNoWarn(string? noWarn) =>
+        (DefaultNoWarn + ";" + noWarn)
+            .Split([';', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(id => id.All(char.IsDigit) ? "CS" + id.PadLeft(4, '0') : id)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(id => id, _ => ReportDiagnostic.Suppress, StringComparer.OrdinalIgnoreCase);
+}

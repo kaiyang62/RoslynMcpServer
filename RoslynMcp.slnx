@@ -1,0 +1,19 @@
+<Solution>
+  <Folder Name="/Solution Items/">
+    <File Path=".editorconfig" />
+    <File Path="Directory.Build.props" />
+    <File Path="Directory.Packages.props" />
+    <File Path="global.json" />
+    <File Path="README.md" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/RoslynMcp.Analyzers/RoslynMcp.Analyzers.csproj" />
+    <Project Path="src/RoslynMcp.Core/RoslynMcp.Core.csproj" />
+    <Project Path="src/RoslynMcp.Server/RoslynMcp.Server.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/RoslynMcp.Analyzers.Tests/RoslynMcp.Analyzers.Tests.csproj" />
+    <Project Path="tests/RoslynMcp.Core.Tests/RoslynMcp.Core.Tests.csproj" />
+    <Project Path="tests/RoslynMcp.IntegrationTests/RoslynMcp.IntegrationTests.csproj" />
+  </Folder>
+</Solution>

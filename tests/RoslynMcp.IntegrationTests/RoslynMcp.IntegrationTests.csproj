@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Integration tests: real files on disk, real reference assemblies, and the real server process over stdio. -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
+    <PackageReference Include="ModelContextProtocol" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(RepoRoot)src/RoslynMcp.Core/RoslynMcp.Core.csproj" />
+    <ProjectReference Include="$(RepoRoot)src/RoslynMcp.Server/RoslynMcp.Server.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>TestAssetsDirectory</_Parameter1>
+      <_Parameter2>$(RepoRoot)tests/TestAssets</_Parameter2>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>ServerAssemblyPath</_Parameter1>
+      <_Parameter2>$(RepoRoot)src/RoslynMcp.Server/bin/$(Configuration)/$(TargetFramework)/RoslynMcp.Server.dll</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
+</Project>

@@ -1,0 +1,175 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.FindSymbols;
+using RoslynMcp.Core.Models;
+using RoslynMcp.Core.Workspace;
+
+namespace RoslynMcp.Core.Services;
+
+/// <inheritdoc cref="IReferenceService"/>
+public sealed class ReferenceService(ISolutionProvider solutionProvider, ISymbolResolver resolver) : IReferenceService
+{
+    public async Task<IReadOnlyList<SymbolReferences>> FindReferencesAsync(SymbolQuery query, int limit, CancellationToken cancellationToken)
+    {
+        var (solution, symbols) = await ResolveAsync(query, cancellationToken).ConfigureAwait(false);
+        var results = new List<SymbolReferences>();
+        foreach (var symbol in symbols)
+        {
+            var referenced = await SymbolFinder.FindReferencesAsync(symbol, solution, cancellationToken).ConfigureAwait(false);
+            var locations = referenced
+                .SelectMany(r => r.Locations)
+                .Where(l => !l.IsImplicit && l.Location.IsInSource)
+                .Select(l => l.Location)
+                .DistinctBy(l => (l.SourceTree!.FilePath, l.SourceSpan.Start))
+                .OrderBy(l => l.SourceTree!.FilePath, StringComparer.Ordinal)
+                .ThenBy(l => l.SourceSpan.Start)
+                .ToArray();
+
+            results.Add(new SymbolReferences(
+                SymbolMapper.ToSummary(symbol, solution),
+                locations.Length,
+                locations.Take(Math.Max(1, limit)).Select(l => SymbolMapper.ToLocation(l, includeLineText: true)).ToArray(),
+                Truncated: locations.Length > limit));
+        }
+
+        return results;
+    }
+
+    public async Task<IReadOnlyList<SymbolSummary>> FindImplementationsAsync(SymbolQuery query, CancellationToken cancellationToken)
+    {
+        var (solution, symbols) = await ResolveAsync(query, cancellationToken).ConfigureAwait(false);
+        var found = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+        foreach (var symbol in symbols)
+        {
+            switch (symbol)
+            {
+                case INamedTypeSymbol { TypeKind: TypeKind.Interface } contract:
+                    foreach (var implementation in await SymbolFinder.FindImplementationsAsync(contract, solution, transitive: true, cancellationToken: cancellationToken).ConfigureAwait(false))
+                    {
+                        found.Add(implementation);
+                        found.UnionWith(await SymbolFinder.FindDerivedClassesAsync(implementation, solution, transitive: true, cancellationToken: cancellationToken).ConfigureAwait(false));
+                    }
+
+                    break;
+                case INamedTypeSymbol type:
+                    found.UnionWith(await SymbolFinder.FindDerivedClassesAsync(type, solution, transitive: true, cancellationToken: cancellationToken).ConfigureAwait(false));
+                    break;
+                default:
+                    await AddMemberImplementationsAsync(symbol, solution, found, cancellationToken).ConfigureAwait(false);
+                    break;
+            }
+        }
+
+        found.ExceptWith(symbols);
+        return found
+            .Select(s => SymbolMapper.ToSummary(s, solution))
+            .OrderBy(s => s.DisplayName, StringComparer.Ordinal)
+            .ToArray();
+    }
+
+    public async Task<IReadOnlyList<CallerInfo>> FindCallersAsync(SymbolQuery query, int limit, CancellationToken cancellationToken)
+    {
+        var (solution, symbols) = await ResolveAsync(query, cancellationToken).ConfigureAwait(false);
+        var callSites = new Dictionary<ISymbol, (bool IsDirect, List<Location> Sites)>(SymbolEqualityComparer.Default);
+        foreach (var symbol in symbols)
+        {
+            foreach (var caller in await SymbolFinder.FindCallersAsync(symbol, solution, cancellationToken).ConfigureAwait(false))
+            {
+                var member = ContainingMember(caller.CallingSymbol);
+                var entry = callSites.TryGetValue(member, out var existing) ? existing : (IsDirect: false, Sites: new List<Location>());
+                entry.Sites.AddRange(caller.Locations.Where(l => l.IsInSource));
+                callSites[member] = (entry.IsDirect || caller.IsDirect, entry.Sites);
+            }
+        }
+
+        return callSites
+            .Select(kv => new CallerInfo(
+                SymbolMapper.ToSummary(kv.Key, solution),
+                kv.Value.IsDirect,
+                kv.Value.Sites.DistinctBy(l => (l.SourceTree!.FilePath, l.SourceSpan.Start)).Select(l => SymbolMapper.ToLocation(l, includeLineText: true)).ToArray()))
+            .OrderByDescending(c => c.IsDirect)
+            .ThenBy(c => c.Caller.DisplayName, StringComparer.Ordinal)
+            .Take(Math.Max(1, limit))
+            .ToArray();
+    }
+
+    public async Task<TypeHierarchy> GetTypeHierarchyAsync(SymbolQuery query, CancellationToken cancellationToken)
+    {
+        var (solution, symbols) = await ResolveAsync(query, cancellationToken).ConfigureAwait(false);
+        var type = symbols.Select(s => s as INamedTypeSymbol ?? s.ContainingType).FirstOrDefault(t => t is not null)
+            ?? throw new SymbolNotFoundException($"'{query}' is not a type or a member of a type.");
+
+        var bases = new List<INamedTypeSymbol>();
+        for (var current = type.BaseType; current is not null && current.SpecialType != SpecialType.System_Object; current = current.BaseType)
+        {
+            bases.Add(current);
+        }
+
+        var derived = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+        if (type.TypeKind == TypeKind.Interface)
+        {
+            derived.UnionWith(await SymbolFinder.FindDerivedInterfacesAsync(type, solution, transitive: true, cancellationToken: cancellationToken).ConfigureAwait(false));
+            derived.UnionWith(await SymbolFinder.FindImplementationsAsync(type, solution, transitive: true, cancellationToken: cancellationToken).ConfigureAwait(false));
+        }
+        else
+        {
+            derived.UnionWith(await SymbolFinder.FindDerivedClassesAsync(type, solution, transitive: true, cancellationToken: cancellationToken).ConfigureAwait(false));
+        }
+
+        SymbolSummary Map(ISymbol s) => SymbolMapper.ToSummary(s, solution);
+        return new TypeHierarchy(
+            Map(type),
+            bases.Select(Map).ToArray(),
+            type.AllInterfaces.Select(Map).ToArray(),
+            derived.Select(Map).OrderBy(s => s.DisplayName, StringComparer.Ordinal).ToArray());
+    }
+
+    private static async Task AddMemberImplementationsAsync(ISymbol member, Solution solution, HashSet<ISymbol> found, CancellationToken cancellationToken)
+    {
+        var pending = new Queue<ISymbol>([member]);
+        var visited = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+        while (pending.Count > 0)
+        {
+            var current = pending.Dequeue();
+            if (!visited.Add(current))
+            {
+                continue;
+            }
+
+            if (current.ContainingType?.TypeKind == TypeKind.Interface)
+            {
+                foreach (var implementation in await SymbolFinder.FindImplementationsAsync(current, solution, cancellationToken: cancellationToken).ConfigureAwait(false))
+                {
+                    found.Add(implementation);
+                    pending.Enqueue(implementation);
+                }
+            }
+
+            if (current.IsAbstract || current.IsVirtual || current.IsOverride)
+            {
+                foreach (var @override in await SymbolFinder.FindOverridesAsync(current, solution, cancellationToken: cancellationToken).ConfigureAwait(false))
+                {
+                    found.Add(@override);
+                    pending.Enqueue(@override);
+                }
+            }
+        }
+    }
+
+    /// <summary>Lambdas and local functions are reported as the member that contains them.</summary>
+    private static ISymbol ContainingMember(ISymbol symbol)
+    {
+        var current = symbol;
+        while (current is IMethodSymbol { MethodKind: MethodKind.AnonymousFunction or MethodKind.LocalFunction } && current.ContainingSymbol is not null)
+        {
+            current = current.ContainingSymbol;
+        }
+
+        return current;
+    }
+
+    private async Task<(Solution Solution, IReadOnlyList<ISymbol> Symbols)> ResolveAsync(SymbolQuery query, CancellationToken cancellationToken)
+    {
+        var solution = await solutionProvider.GetSolutionAsync(cancellationToken).ConfigureAwait(false);
+        return (solution, await resolver.ResolveAsync(solution, query, cancellationToken).ConfigureAwait(false));
+    }
+}

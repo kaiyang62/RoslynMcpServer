@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="Core/Core.csproj" />
+  <Project Path="Shared/Shared.Library.csproj" Type="Classic C#" />
+</Solution>

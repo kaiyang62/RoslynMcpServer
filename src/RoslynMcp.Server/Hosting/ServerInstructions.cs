@@ -1,0 +1,18 @@
+namespace RoslynMcp.Server.Hosting;
+
+internal static class ServerInstructions
+{
+    public const string Text = """
+        Roslyn-based C# code intelligence for .NET and .NET Framework solutions (SDK-style and legacy projects).
+        Prefer these tools over grep/find and over running dotnet build or msbuild:
+        - Locate code: search_symbols (by name), then get_document_outline or get_symbol_source instead of reading whole files.
+        - Understand usage: find_references, find_callers, find_implementations, get_type_hierarchy, get_symbol_info.
+        - After editing: get_diagnostics with filePath checks the edited file in memory in seconds.
+        - Change code semantically: rename_symbol, get_code_actions + apply_code_action (fixes and refactorings), organize_usings, format_document. These refuse edits that would break compilation unless force=true, and support preview.
+        - Investigate: resolve_stack_trace, get_type_members (also for framework/NuGet types), find_unused_symbols, get_complexity_metrics, get_generated_code.
+        Symbols can be identified by name ("Type.Member", optionally with parameter types) or by filePath + 1-based line (+ optional column).
+        Multi-targeted projects are analysed once per framework; such projects are named like "Lib(net8.0)".
+        Several solutions can be loaded at once (projects shared between them are loaded once); projects outside the loaded solutions are pulled in through ProjectReferences and DLL references.
+        The solution in the working directory is loaded automatically; use load_solution to pick another. File edits on disk are picked up automatically.
+        """;
+}

@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Roslyn code intelligence without MSBuild: project-file parsing, reference resolution and symbol queries.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Features" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="RoslynMcp.Core.Tests" />
+  </ItemGroup>
+</Project>
