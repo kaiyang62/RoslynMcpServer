@@ -1,5 +1,7 @@
+using ModelContextProtocol;
 using Serilog;
 using Serilog.Core;
+using Serilog.Events;
 
 namespace RoslynMcp.Server.Hosting;
 
@@ -21,6 +23,11 @@ public static class RoslynMcpLogging
     public static Logger CreateLogger(string directory) =>
         new LoggerConfiguration()
             .MinimumLevel.Error()
+            // ToolGuard throws bare McpException to report tool errors back to the agent (and logs unexpected failures
+            // itself). The MCP SDK logs every exception a tool throws at Error level, so drop bare McpException errors
+            // to avoid logging expected failures or double-logging unexpected ones, while keeping McpProtocolException
+            // and Fatal entries.
+            .Filter.ByExcluding(e => e.Level == LogEventLevel.Error && e.Exception?.GetType() == typeof(McpException))
             .Enrich.WithProperty("ProcessId", Environment.ProcessId)
             .WriteTo.File(
                 Path.Combine(directory, "roslyn-mcp-.log"),

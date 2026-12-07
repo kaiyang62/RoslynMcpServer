@@ -17,7 +17,9 @@ public sealed class LoggingTests : IDisposable
     public void Dispose() => TestAssets.DeleteQuietly(_logDirectory);
 
     private string ReadLog() =>
-        string.Concat(Directory.EnumerateFiles(_logDirectory, "roslyn-mcp-*.log").Select(File.ReadAllText));
+        Directory.Exists(_logDirectory)
+            ? string.Concat(Directory.EnumerateFiles(_logDirectory, "roslyn-mcp-*.log").Select(File.ReadAllText))
+            : string.Empty;
 
     [Fact]
     public void FileLogger_KeepsErrorsWithTheirExceptions_AndDropsEverythingElse()
@@ -62,6 +64,22 @@ public sealed class LoggingTests : IDisposable
     }
 
     [Fact]
+    public void FileLogger_DropsBareMcpExceptionErrors_ButKeepsProtocolAndFatalErrors()
+    {
+        using (var logger = RoslynMcpLogging.CreateLogger(_logDirectory))
+        {
+            logger.Error(new McpException("No symbol named 'Calculatr' was found."), "Tool threw");
+            logger.Error(new McpProtocolException("malformed request"), "Protocol error");
+            logger.Fatal(new McpException("startup failure"), "Server crashed");
+        }
+
+        var log = ReadLog();
+        Assert.DoesNotContain("Calculatr", log, StringComparison.Ordinal);
+        Assert.Contains("malformed request", log, StringComparison.Ordinal);
+        Assert.Contains("startup failure", log, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Server_WritesNothingToStandardError()
     {
         var root = TestAssets.CopyMixedSolution();
@@ -79,13 +97,16 @@ public sealed class LoggingTests : IDisposable
             {
                 await client.ListToolsAsync(cancellationToken: Ct);
                 await client.CallToolAsync("find_references", new Dictionary<string, object?> { ["symbolName"] = "Calculator.Add" }, cancellationToken: Ct);
-                await client.CallToolAsync("get_symbol_info", new Dictionary<string, object?> { ["symbolName"] = "NoSuchSymbol" }, cancellationToken: Ct);
+                var missing = await client.CallToolAsync("get_symbol_info", new Dictionary<string, object?> { ["symbolName"] = "NoSuchSymbol" }, cancellationToken: Ct);
+                Assert.True(missing.IsError);
             }
 
             lock (stderr)
             {
                 Assert.Empty(stderr);
             }
+
+            Assert.Equal(string.Empty, ReadLog());
         }
         finally
         {
