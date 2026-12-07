@@ -98,6 +98,63 @@ public sealed class FrameworkReferenceProviderTests
     }
 
     [Fact]
+    public void NetFrameworkReferenceAssemblies_SkipEmptyInstalledPack_ForSameVersionNuGetPack()
+    {
+        var fs = new InMemoryFileSystem()
+            .Add("ra/.NETFramework/v4.5/RedistList/FrameworkList.xml")
+            .Add("nuget/microsoft.netframework.referenceassemblies.net45/1.0.3/build/.NETFramework/v4.5/mscorlib.dll")
+            .Add("nuget/microsoft.netframework.referenceassemblies.net45/1.0.3/build/.NETFramework/v4.5/Facades/netstandard.dll");
+        var provider = new NetFrameworkReferenceAssemblyProvider(fs, [InMemoryFileSystem.PathOf("ra/.NETFramework")], InMemoryFileSystem.PathOf("nuget"));
+
+        var result = provider.TryResolve(Project("net45"));
+
+        Assert.NotNull(result);
+        Assert.Equal(
+            new[] { "nuget/microsoft.netframework.referenceassemblies.net45/1.0.3/build/.NETFramework/v4.5/mscorlib.dll", "nuget/microsoft.netframework.referenceassemblies.net45/1.0.3/build/.NETFramework/v4.5/Facades/netstandard.dll" }
+                .Select(InMemoryFileSystem.PathOf),
+            result.AssemblyPaths);
+    }
+
+    [Theory]
+    [InlineData("v4.7.2")]
+    [InlineData("v4.5")]
+    public void NetFrameworkReferenceAssemblies_SkipIncompleteExactPack_ForNearestUsableVersion(string usableVersion)
+    {
+        var fs = new InMemoryFileSystem()
+            .Add("ra/.NETFramework/v4.6/System.dll")
+            .Add($"ra/.NETFramework/{usableVersion}/mscorlib.dll");
+        var provider = new NetFrameworkReferenceAssemblyProvider(fs, [InMemoryFileSystem.PathOf("ra/.NETFramework")], InMemoryFileSystem.PathOf("nuget"));
+
+        var result = provider.TryResolve(Project("net46"));
+
+        Assert.Equal([InMemoryFileSystem.PathOf($"ra/.NETFramework/{usableVersion}/mscorlib.dll")], result?.AssemblyPaths);
+    }
+
+    [Fact]
+    public void NetFrameworkReferenceAssemblies_ReturnNull_WhenNoPackHasMscorlib()
+    {
+        var fs = new InMemoryFileSystem()
+            .Add("ra/.NETFramework/v4.5/Facades/netstandard.dll")
+            .Add("nuget/microsoft.netframework.referenceassemblies.net48/1.0.3/build/.NETFramework/v4.8/System.dll");
+        var provider = new NetFrameworkReferenceAssemblyProvider(fs, [InMemoryFileSystem.PathOf("ra/.NETFramework")], InMemoryFileSystem.PathOf("nuget"));
+
+        Assert.Null(provider.TryResolve(Project("net45")));
+    }
+
+    [Fact]
+    public void NetFrameworkReferenceAssemblies_PreferUsableInstalledPack_OverSameVersionNuGetPack()
+    {
+        var fs = new InMemoryFileSystem()
+            .Add("ra/.NETFramework/v4.5/mscorlib.dll")
+            .Add("nuget/microsoft.netframework.referenceassemblies.net45/1.0.3/build/.NETFramework/v4.5/mscorlib.dll");
+        var provider = new NetFrameworkReferenceAssemblyProvider(fs, [InMemoryFileSystem.PathOf("ra/.NETFramework")], InMemoryFileSystem.PathOf("nuget"));
+
+        var result = provider.TryResolve(Project("net45"));
+
+        Assert.Equal([InMemoryFileSystem.PathOf("ra/.NETFramework/v4.5/mscorlib.dll")], result?.AssemblyPaths);
+    }
+
+    [Fact]
     public void FrameworkResolver_UsesFirstProviderThatAnswers_ThenRuntimeFallback()
     {
         var resolver = new FrameworkReferenceResolver([new NeverProvider(), new RuntimeFallbackFrameworkProvider()]);

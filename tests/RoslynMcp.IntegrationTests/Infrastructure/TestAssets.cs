@@ -87,7 +87,7 @@ internal static class TestAssets
     }
 
     /// <summary>Compiles a small .NET Framework 4.5 library against the same reference assemblies the server would use.</summary>
-    private static void EmitLibrary(string outputPath, string assemblyName, string source)
+    internal static void EmitLibrary(string outputPath, string assemblyName, string source, IFrameworkReferenceResolver? frameworkResolver = null)
     {
         var environment = ReferenceEnvironment.Detect();
         var fileSystem = new RoslynMcp.Core.IO.PhysicalFileSystem();
@@ -98,7 +98,14 @@ internal static class TestAssets
             AssemblyName = assemblyName,
             TargetFrameworks = [TargetFramework.Parse("net45")],
         };
-        var framework = new FrameworkReferenceResolver(environment.CreateFrameworkProviders(fileSystem)).Resolve(project);
+        frameworkResolver ??= new FrameworkReferenceResolver(environment.CreateFrameworkProviders(fileSystem));
+        var framework = frameworkResolver.Resolve(project);
+        if (framework.IsFallback)
+        {
+            throw new InvalidOperationException(
+                $"Cannot build {assemblyName}.dll: reference assemblies for {project.TargetFramework} were not found. " +
+                "Install a .NET Framework targeting pack, Mono reference assemblies, or a Microsoft.NETFramework.ReferenceAssemblies package.");
+        }
 
         var compilation = CSharpCompilation.Create(
             assemblyName,

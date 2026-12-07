@@ -64,7 +64,7 @@ Package versions are managed centrally in `Directory.Packages.props` (CPM). The 
 except the analyzer (which must be `netstandard2.0`) is configurable, default `net10.0`:
 
 ```bash
-dotnet test RoslynMcp.slnx -p:RoslynMcpTargetFramework=net8.0
+dotnet test RoslynMcp.slnx
 ```
 
 ## Code style

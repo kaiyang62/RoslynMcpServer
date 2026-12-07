@@ -3,6 +3,10 @@
 Sample solutions read by `RoslynMcp.IntegrationTests`. They are never built; the tests copy them to a
 temporary folder and load them with the MCP server's project loader.
 
+The integration fixtures compile third-party DLLs using .NET Framework reference assemblies. Install a .NET
+Framework targeting pack, Mono reference assemblies, or restore a `Microsoft.NETFramework.ReferenceAssemblies.net4xx`
+package into the NuGet cache. If none are available, fixture setup fails instead of producing incompatible DLLs.
+
 `MixedSolution` covers:
 
 | Project | Style | Framework | Notes |

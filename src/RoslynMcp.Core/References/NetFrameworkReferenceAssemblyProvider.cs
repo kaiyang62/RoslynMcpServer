@@ -23,7 +23,9 @@ public sealed class NetFrameworkReferenceAssemblyProvider(
             return null;
         }
 
-        var candidates = InstalledCandidates().Concat(NuGetCandidates()).ToArray();
+        var candidates = InstalledCandidates().Concat(NuGetCandidates())
+            .Where(c => fileSystem.FileExists(Path.Combine(c.Directory, "mscorlib.dll")))
+            .ToArray();
         var chosen = candidates.FirstOrDefault(c => c.Version == framework.Version);
         chosen = chosen.Directory is not null ? chosen : candidates.Where(c => c.Version > framework.Version).OrderBy(c => c.Version).FirstOrDefault();
         chosen = chosen.Directory is not null ? chosen : candidates.Where(c => c.Version < framework.Version).OrderByDescending(c => c.Version).FirstOrDefault();
