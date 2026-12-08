@@ -178,6 +178,8 @@ public sealed class ProjectFileReader(IFileSystem fileSystem, ProjectEvaluationO
                 AssemblyReferences = items.AssemblyReferences,
                 PackageReferences = items.Packages,
                 FrameworkReferences = frameworkReferences.Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
+                InternalsVisibleTo = items.InternalsVisibleTo.Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
+                AdditionalFiles = items.AdditionalFiles.Distinct(PathUtilities.Comparer).ToArray(),
                 Properties = new Dictionary<string, string>(_properties, StringComparer.OrdinalIgnoreCase),
             };
         }
@@ -392,6 +394,10 @@ public sealed class ProjectFileReader(IFileSystem fileSystem, ProjectEvaluationO
 
         public List<string> FrameworkReferences { get; } = [];
 
+        public List<string> InternalsVisibleTo { get; } = [];
+
+        public List<string> AdditionalFiles { get; } = [];
+
         public List<PackageReference> Packages { get; } = [];
 
         public void Apply(XElement element, IReadOnlyDictionary<string, string> scope, string projectDirectory)
@@ -471,6 +477,14 @@ public sealed class ProjectFileReader(IFileSystem fileSystem, ProjectEvaluationO
                     break;
                 case "FrameworkReference":
                     FrameworkReferences.AddRange(Split(include));
+                    break;
+                case "InternalsVisibleTo":
+                    InternalsVisibleTo.AddRange(Split(include));
+                    InternalsVisibleTo.RemoveAll(a => Split(remove).Contains(a, StringComparer.OrdinalIgnoreCase));
+                    break;
+                case "AdditionalFiles":
+                    // Wildcards are not expanded; analyzers mostly use explicitly listed files.
+                    AdditionalFiles.AddRange(Split(include).Where(f => !f.Contains('*', StringComparison.Ordinal)).Select(f => PathUtilities.ToFullPath(projectDirectory, f)));
                     break;
                 default:
                     break;

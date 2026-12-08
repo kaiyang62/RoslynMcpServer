@@ -7,6 +7,9 @@ public sealed record ResolvedReferences(IReadOnlyList<string> AssemblyPaths, str
 {
     /// <summary>Analyzer assemblies; their source generators run when compilations are created.</summary>
     public IReadOnlyList<string> AnalyzerPaths { get; init; } = [];
+
+    /// <summary>Global analyzer config files the SDK adds (e.g. the AnalysisLevel rule set).</summary>
+    public IReadOnlyList<string> GlobalAnalyzerConfigPaths { get; init; } = [];
 }
 
 public interface IMetadataReferenceResolver

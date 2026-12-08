@@ -27,7 +27,7 @@ public interface ICodeActionService
 }
 
 /// <summary>Lists and applies Roslyn's light-bulb actions (refactorings and code fixes) without an IDE.</summary>
-public sealed class CodeActionService(ISolutionProvider solutionProvider, CodeActionCatalog catalog, ISolutionChangeApplier applier) : ICodeActionService
+public sealed class CodeActionService(ISolutionProvider solutionProvider, CodeActionCatalog catalog, ISolutionChangeApplier applier, IAnalyzerService? analyzers = null) : ICodeActionService
 {
     public async Task<IReadOnlyList<CodeActionInfo>> GetCodeActionsAsync(CodeActionRequest request, CancellationToken cancellationToken)
     {
@@ -63,13 +63,21 @@ public sealed class CodeActionService(ISolutionProvider solutionProvider, CodeAc
         var found = new List<(CodeActionInfo Info, CodeAction Action)>();
 
         var model = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
-        foreach (var diagnostic in model!.GetDiagnostics(lines, cancellationToken).Where(d => d.Location.IsInSource))
+        var diagnostics = model!.GetDiagnostics(lines, cancellationToken).Where(d => d.Location.IsInSource).ToList();
+        if (analyzers is not null)
         {
-            foreach (var fixer in catalog.FixesFor(diagnostic.Id))
+            // Analyzer diagnostics (CA, IDE, packages) at any severity, as the light bulb offers fixes for hidden ones too.
+            diagnostics.AddRange(await analyzers.GetDiagnosticsAsync(document.Project, document, lines, includeCodeStyle: true, cancellationToken).ConfigureAwait(false));
+        }
+
+        foreach (var diagnostic in diagnostics)
+        {
+            foreach (var fixer in catalog.FixesFor(diagnostic.Id, document.Project))
             {
                 var registered = new List<CodeAction>();
                 await RunSafelyAsync(() => fixer.RegisterCodeFixesAsync(new CodeFixContext(document, diagnostic, (a, _) => registered.Add(a), cancellationToken))).ConfigureAwait(false);
-                found.AddRange(Flatten(registered).Select(a => (new CodeActionInfo(a.Title, "fix", diagnostic.Id), a)));
+                var reportedId = diagnostic.Id == FixAllService.RemoveUnnecessaryImportsFixableId ? "IDE0005" : diagnostic.Id;
+                found.AddRange(Flatten(registered).Select(a => (new CodeActionInfo(a.Title, "fix", reportedId), a)));
             }
         }
 

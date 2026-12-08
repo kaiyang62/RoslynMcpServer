@@ -44,13 +44,14 @@ public sealed class McpServerEndToEndTests : IAsyncLifetime
 
         Assert.Equal(
             [
-                "apply_code_action", "find_callers", "find_implementations", "find_references", "find_unused_symbols", "format_document",
-                "get_code_actions", "get_complexity_metrics", "get_diagnostics", "get_document_outline", "get_generated_code", "get_symbol_info",
+                "analyze_flow", "apply_code_action", "change_signature", "extract_interface", "find_callers", "find_implementations",
+                "find_references", "find_unused_symbols", "fix_all", "format_document", "get_call_graph", "get_code_actions",
+                "get_complexity_metrics", "get_diagnostics", "get_document_outline", "get_generated_code", "get_symbol_info",
                 "get_symbol_source", "get_type_hierarchy", "get_type_members", "get_workspace_info", "go_to_definition", "load_solution",
                 "organize_usings", "refresh_workspace", "rename_symbol", "resolve_stack_trace", "search_symbols",
             ],
             tools.Select(t => t.Name).Order());
-        string[] writers = ["apply_code_action", "format_document", "organize_usings", "rename_symbol"];
+        string[] writers = ["apply_code_action", "change_signature", "extract_interface", "fix_all", "format_document", "organize_usings", "rename_symbol"];
         Assert.All(tools, t => Assert.Equal(!writers.Contains(t.Name), t.ProtocolTool.Annotations?.ReadOnlyHint));
         Assert.Contains("search_symbols", Client.ServerInstructions, StringComparison.Ordinal);
     }

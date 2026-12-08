@@ -8,30 +8,53 @@ namespace RoslynMcp.Core.Services;
 /// <inheritdoc cref="IReferenceService"/>
 public sealed class ReferenceService(ISolutionProvider solutionProvider, ISymbolResolver resolver) : IReferenceService
 {
-    public async Task<IReadOnlyList<SymbolReferences>> FindReferencesAsync(SymbolQuery query, int limit, CancellationToken cancellationToken)
+    public Task<IReadOnlyList<SymbolReferences>> FindReferencesAsync(SymbolQuery query, int limit, CancellationToken cancellationToken) =>
+        FindReferencesAsync(query, limit, null, cancellationToken);
+
+    public async Task<IReadOnlyList<SymbolReferences>> FindReferencesAsync(SymbolQuery query, int limit, IReadOnlyCollection<string>? kinds, CancellationToken cancellationToken)
     {
+        var wanted = kinds is { Count: > 0 } ? ValidateKinds(kinds) : null;
         var (solution, symbols) = await ResolveAsync(query, cancellationToken).ConfigureAwait(false);
         var results = new List<SymbolReferences>();
         foreach (var symbol in symbols)
         {
             var referenced = await SymbolFinder.FindReferencesAsync(symbol, solution, cancellationToken).ConfigureAwait(false);
             var locations = referenced
-                .SelectMany(r => r.Locations)
+                .SelectMany(r => r.Locations.Select(l => (Location: l.Location, l.IsImplicit, Symbol: r.Definition)))
                 .Where(l => !l.IsImplicit && l.Location.IsInSource)
-                .Select(l => l.Location)
-                .DistinctBy(l => (l.SourceTree!.FilePath, l.SourceSpan.Start))
-                .OrderBy(l => l.SourceTree!.FilePath, StringComparer.Ordinal)
-                .ThenBy(l => l.SourceSpan.Start)
+                .DistinctBy(l => (l.Location.SourceTree!.FilePath, l.Location.SourceSpan.Start))
+                .OrderBy(l => l.Location.SourceTree!.FilePath, StringComparer.Ordinal)
+                .ThenBy(l => l.Location.SourceSpan.Start)
+                .Select(l => (l.Location, Kind: ReferenceClassifier.Classify(l.Location, l.Symbol)))
                 .ToArray();
+            var selected = wanted is null ? locations : locations.Where(l => wanted.Contains(l.Kind)).ToArray();
 
             results.Add(new SymbolReferences(
                 SymbolMapper.ToSummary(symbol, solution),
                 locations.Length,
-                locations.Take(Math.Max(1, limit)).Select(l => SymbolMapper.ToLocation(l, includeLineText: true)).ToArray(),
-                Truncated: locations.Length > limit));
+                selected.Take(Math.Max(1, limit)).Select(l => ToReference(l.Location, l.Kind)).ToArray(),
+                Truncated: selected.Length > limit)
+            {
+                KindCounts = locations.GroupBy(l => l.Kind, StringComparer.Ordinal).OrderByDescending(g => g.Count()).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal),
+            });
         }
 
         return results;
+    }
+
+    private static ClassifiedReference ToReference(Location location, string kind)
+    {
+        var mapped = SymbolMapper.ToLocation(location, includeLineText: true);
+        return new ClassifiedReference(mapped.FilePath, mapped.Line, mapped.Column, mapped.EndLine, mapped.EndColumn, mapped.LineText, kind);
+    }
+
+    private static HashSet<string> ValidateKinds(IReadOnlyCollection<string> kinds)
+    {
+        var set = kinds.Select(k => k.Trim().ToLowerInvariant()).ToHashSet(StringComparer.Ordinal);
+        var unknown = set.Except(ReferenceClassifier.All).ToArray();
+        return unknown.Length == 0
+            ? set
+            : throw new ArgumentException($"Unknown reference kind(s): {string.Join(", ", unknown)}. Use: {string.Join(", ", ReferenceClassifier.All)}.", nameof(kinds));
     }
 
     public async Task<IReadOnlyList<SymbolSummary>> FindImplementationsAsync(SymbolQuery query, CancellationToken cancellationToken)

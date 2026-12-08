@@ -8,7 +8,7 @@ using RoslynMcp.Core.Workspace;
 namespace RoslynMcp.Core.Services;
 
 /// <inheritdoc cref="IDocumentService"/>
-public sealed class DocumentService(ISolutionProvider solutionProvider, IFileSystem fileSystem) : IDocumentService
+public sealed class DocumentService(ISolutionProvider solutionProvider, IFileSystem fileSystem, IAnalyzerService? analyzers = null) : IDocumentService
 {
     public async Task<DocumentOutline> GetOutlineAsync(string filePath, CancellationToken cancellationToken)
     {
@@ -37,6 +37,7 @@ public sealed class DocumentService(ISolutionProvider solutionProvider, IFileSys
         var minimum = ParseSeverity(request.MinimumSeverity);
         var solution = await solutionProvider.GetSolutionAsync(cancellationToken).ConfigureAwait(false);
         var found = new List<(Diagnostic Diagnostic, string Project)>();
+        var runAnalyzers = (request.IncludeAnalyzers || request.IncludeCodeStyle) && analyzers is not null;
 
         if (request.FilePath is { Length: > 0 } filePath)
         {
@@ -44,6 +45,11 @@ public sealed class DocumentService(ISolutionProvider solutionProvider, IFileSys
             {
                 var model = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
                 found.AddRange(model!.GetDiagnostics(cancellationToken: cancellationToken).Select(d => (d, document.Project.Name)));
+                if (runAnalyzers)
+                {
+                    var analyzerDiagnostics = await analyzers!.GetDiagnosticsAsync(document.Project, document, null, request.IncludeCodeStyle, cancellationToken).ConfigureAwait(false);
+                    found.AddRange(analyzerDiagnostics.Select(d => (d, document.Project.Name)));
+                }
             }
         }
         else
@@ -53,12 +59,19 @@ public sealed class DocumentService(ISolutionProvider solutionProvider, IFileSys
             {
                 var compilation = await project.GetCompilationAsync(cancellationToken).ConfigureAwait(false);
                 found.AddRange(compilation!.GetDiagnostics(cancellationToken).Select(d => (d, project.Name)));
+                if (runAnalyzers)
+                {
+                    var analyzerDiagnostics = await analyzers!.GetDiagnosticsAsync(project, null, null, request.IncludeCodeStyle, cancellationToken).ConfigureAwait(false);
+                    found.AddRange(analyzerDiagnostics.Select(d => (d, project.Name)));
+                }
             }
         }
 
+        var ids = request.DiagnosticIds is { Count: > 0 } wanted ? wanted.ToHashSet(StringComparer.OrdinalIgnoreCase) : null;
+
         // The same diagnostic reported by several frameworks of one file is listed once, naming every project.
         var merged = found
-            .Where(f => f.Diagnostic.Severity >= minimum && !f.Diagnostic.IsSuppressed)
+            .Where(f => f.Diagnostic.Severity >= minimum && !f.Diagnostic.IsSuppressed && (ids is null || ids.Contains(f.Diagnostic.Id)))
             .GroupBy(f => (f.Diagnostic.Id, f.Diagnostic.Location.SourceTree?.FilePath, f.Diagnostic.Location.SourceSpan, Message: f.Diagnostic.GetMessage(CultureInfo.InvariantCulture)))
             .Select(g => (Diagnostic: g.First().Diagnostic, Projects: g.Select(f => f.Project).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray()))
             .OrderByDescending(d => d.Diagnostic.Severity)

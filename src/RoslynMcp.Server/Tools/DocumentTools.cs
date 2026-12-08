@@ -17,12 +17,15 @@ public sealed class DocumentTools(IDocumentService documents, ILogger<DocumentTo
         ToolGuard.RunAsync(logger, () => documents.GetOutlineAsync(filePath, cancellationToken));
 
     [McpServerTool(Name = "get_diagnostics", Title = "Compiler diagnostics", ReadOnly = true, Idempotent = true, OpenWorld = false)]
-    [Description("Compiler errors and warnings, computed in memory in seconds instead of running dotnet build/msbuild. Pass filePath right after editing a file to check just that file (fastest); projectName for one project; neither for the whole solution. Picks up unsaved-to-workspace edits on disk automatically. Analyzer (IDE/CA) diagnostics are not included.")]
+    [Description("Compiler errors and warnings, computed in memory in seconds instead of running dotnet build/msbuild. Pass filePath right after editing a file to check just that file (fastest); projectName for one project; neither for the whole solution. Picks up unsaved-to-workspace edits on disk automatically. includeAnalyzers=true also runs the analyzers a build runs: the SDK's CA rules (per AnalysisLevel/AnalysisMode), analyzer packages (StyleCop, xUnit, ...), and IDE code-style rules when EnforceCodeStyleInBuild is set; severities follow .editorconfig. Fix them with get_code_actions or fix_all.")]
     public Task<DiagnosticsReport> GetDiagnosticsAsync(
         [Description("Absolute path of a .cs file to check.")] string? filePath = null,
         [Description("Project name (as in get_workspace_info) or .csproj path to check.")] string? projectName = null,
         [Description("Lowest severity to include: Error, Warning (default), Info or Hidden.")] string minimumSeverity = "Warning",
         [Description("Maximum diagnostics returned (default 100); counts are always complete.")] int limit = 100,
+        [Description("Also run code analyzers (CA rules, analyzer packages; slower than compiler-only).")] bool includeAnalyzers = false,
+        [Description("Also run the IDE code-style analyzers (IDExxxx) even if the project does not enforce them in build.")] bool includeCodeStyle = false,
+        [Description("Only report these diagnostic IDs, e.g. [\"CA1822\", \"IDE0005\"].")] string[]? diagnosticIds = null,
         CancellationToken cancellationToken = default) =>
-        ToolGuard.RunAsync(logger, () => documents.GetDiagnosticsAsync(new DiagnosticsRequest(filePath, projectName, minimumSeverity, limit), cancellationToken));
+        ToolGuard.RunAsync(logger, () => documents.GetDiagnosticsAsync(new DiagnosticsRequest(filePath, projectName, minimumSeverity, limit, includeAnalyzers, includeCodeStyle, diagnosticIds), cancellationToken));
 }

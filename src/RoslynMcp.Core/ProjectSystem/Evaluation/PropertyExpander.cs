@@ -3,7 +3,8 @@ using System.Text;
 namespace RoslynMcp.Core.ProjectSystem.Evaluation;
 
 /// <summary>
-/// Expands <c>$(Property)</c> references. Property functions such as <c>$([MSBuild]::...)</c> are not
+/// Expands <c>$(Property)</c> references and common string instance functions on them, such as
+/// <c>$(MSBuildProjectName.EndsWith('Tests'))</c> or <c>$(Name.Replace('.', '_').ToLower())</c>. Static property functions such as <c>$([MSBuild]::...)</c> are not
 /// evaluated (that would require MSBuild) and expand to an empty string.
 /// </summary>
 public static class PropertyExpander
@@ -38,6 +39,10 @@ public static class PropertyExpander
             if (IsPlainPropertyName(name) && properties.TryGetValue(name, out var value))
             {
                 builder.Append(value);
+            }
+            else if (StringFunctions.TryEvaluate(name, properties) is { } result)
+            {
+                builder.Append(result);
             }
 
             index = end + 1;

@@ -148,6 +148,18 @@ public sealed partial class SymbolResolver : ISymbolResolver
     {
         var (qualified, parameters) = StripParameters(name);
         var simple = SimpleName(qualified);
+        if (ConstructorOwner(qualified) is { } owner)
+        {
+            var types = await ResolveQualifiedNameAsync(solution, owner, cancellationToken).ConfigureAwait(false);
+            var constructors = types.OfType<INamedTypeSymbol>()
+                .SelectMany(t => t.InstanceConstructors)
+                .Where(c => c.Locations.Any(l => l.IsInSource) && MatchesParameters(c, parameters))
+                .ToList<ISymbol>();
+            if (constructors.Count > 0)
+            {
+                return constructors;
+            }
+        }
 
         foreach (var ignoreCase in new[] { false, true })
         {
@@ -255,6 +267,15 @@ public sealed partial class SymbolResolver : ISymbolResolver
         }
 
         return (qualified.Trim(), parameters);
+    }
+
+    /// <summary>"Shop.Order.Order", "Order.ctor" or "Order.#ctor" name a constructor of Order: returns "Shop.Order" / "Order".</summary>
+    private static string? ConstructorOwner(string qualified)
+    {
+        var segments = qualified.Split('.');
+        return segments.Length >= 2 && (segments[^1] == segments[^2] || segments[^1] is "ctor" or "#ctor" or "")
+            ? string.Join('.', segments[..^1]).TrimEnd('.')
+            : null;
     }
 
     private static string SimpleName(string qualified) => qualified[(qualified.LastIndexOf('.') + 1)..];

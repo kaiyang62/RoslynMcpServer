@@ -24,7 +24,7 @@ public static class CompilationSettings
     public static CSharpCompilationOptions CreateCompilationOptions(ProjectDefinition project)
     {
         var options = new CSharpCompilationOptions(
-            ResolveOutputKind(project.OutputType),
+            HasGeneratedEntryPoint(project) ? OutputKind.DynamicallyLinkedLibrary : ResolveOutputKind(project.OutputType),
             allowUnsafe: project.AllowUnsafeBlocks,
             nullableContextOptions: ResolveNullable(project.Nullable),
             specificDiagnosticOptions: ResolveNoWarn(project.GetProperty("NoWarn")));
@@ -54,6 +54,19 @@ public static class CompilationSettings
 
         return LanguageVersionFacts.TryParse(defaultVersion, out var version) ? version : LanguageVersion.Latest;
     }
+
+    /// <summary>
+    /// Test SDKs (Microsoft.NET.Test.Sdk, xUnit v3, MSTest) add a Main method to executable test projects from their
+    /// MSBuild targets, which are not evaluated; compiling such projects as libraries avoids a false CS5001.
+    /// </summary>
+    private static bool HasGeneratedEntryPoint(ProjectDefinition project) =>
+        !string.Equals(project.GetProperty("GenerateProgramFile"), "false", StringComparison.OrdinalIgnoreCase)
+        && project.PackageReferences.Any(p => s_testSdkPackages.Contains(p.Id));
+
+    private static readonly HashSet<string> s_testSdkPackages = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Microsoft.NET.Test.Sdk", "xunit.v3", "xunit.v3.core", "xunit.v3.mtp-v1", "xunit.v3.mtp-v2", "MSTest", "MSTest.Sdk", "TUnit",
+    };
 
     private static OutputKind ResolveOutputKind(string outputType) => outputType.ToUpperInvariant() switch
     {

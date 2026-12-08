@@ -68,11 +68,24 @@ public sealed class SolutionChangeApplier(IWorkspaceManager workspace, IFileSyst
             added.TryAdd(path, (await document.GetTextAsync(cancellationToken).ConfigureAwait(false)).ToString());
         }
 
-        var newErrors = await FindNewErrorsAsync(original, changed, changedIds.Concat(addedIds), cancellationToken).ConfigureAwait(false);
+        // Check the merged text in every copy of each file: a fix may edit the declaration in one framework's copy
+        // and the call sites in another's, which only compiles once merged.
+        var verify = changed;
+        var verifyIds = new List<DocumentId>(addedIds);
+        foreach (var (path, text) in texts)
+        {
+            foreach (var id in changed.GetDocumentIdsWithFilePath(path))
+            {
+                verify = verify.WithDocumentText(id, text.After);
+                verifyIds.Add(id);
+            }
+        }
+
+        var newErrors = await FindNewErrorsAsync(original, verify, verifyIds, cancellationToken).ConfigureAwait(false);
         var moves = fileMoves ?? new Dictionary<string, string>();
         var files = texts.Select(t => new FileChange(t.Key, moves.GetValueOrDefault(t.Key), t.Value.Lines))
             .Concat(moves.Keys.Where(k => !texts.ContainsKey(k)).Select(k => new FileChange(k, moves[k], [])))
-            .Concat(added.Keys.Select(path => new FileChange(path, path, [])))
+            .Concat(added.Select(a => new FileChange(a.Key, a.Key, [new LineChange(1, 0, string.Empty, a.Value)])))
             .OrderBy(f => f.FilePath, StringComparer.Ordinal)
             .ToArray();
 
@@ -103,6 +116,7 @@ public sealed class SolutionChangeApplier(IWorkspaceManager workspace, IFileSyst
         {
             fileSystem.WriteAllText(path, content);
             touched.Add(path);
+            touched.AddRange(AddExplicitCompileItems(changed, path, warnings));
         }
 
         foreach (var (from, to) in moves)
@@ -120,6 +134,41 @@ public sealed class SolutionChangeApplier(IWorkspaceManager workspace, IFileSyst
 
         await workspace.InvalidateAsync(touched, cancellationToken).ConfigureAwait(false);
         return new EditResult(true, summary, files, newErrors, warnings);
+    }
+
+    /// <summary>Legacy projects list every file, so a new file needs a Compile item next to the existing ones.</summary>
+    private List<string> AddExplicitCompileItems(Solution solution, string path, List<string> warnings)
+    {
+        var updated = new List<string>();
+        var projectFiles = solution.GetDocumentIdsWithFilePath(path)
+            .Select(id => solution.GetProject(id.ProjectId)?.FilePath)
+            .OfType<string>()
+            .Distinct(PathUtilities.Comparer);
+        foreach (var projectFile in projectFiles)
+        {
+            var content = fileSystem.ReadAllText(projectFile);
+            if (Regex.IsMatch(content, "<Project[^>]*\\sSdk\\s*=", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)))
+            {
+                continue;
+            }
+
+            var items = Regex.Matches(content, "^([ \\t]*)<Compile\\s+Include\\s*=\\s*\"([^\"]*)\"[^>]*?(/>|>.*?</Compile>)[ \\t]*\\r?$", RegexOptions.Multiline | RegexOptions.Singleline | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+            if (items.Count == 0)
+            {
+                warnings.Add($"Add {Path.GetFileName(path)} to {Path.GetFileName(projectFile)}: no Compile item was found to place it next to.");
+                continue;
+            }
+
+            var last = items[^1];
+            var separator = last.Groups[2].Value.Contains('/', StringComparison.Ordinal) ? '/' : '\\';
+            var relative = Path.GetRelativePath(Path.GetDirectoryName(projectFile)!, path).Replace(Path.DirectorySeparatorChar, separator).Replace(Path.AltDirectorySeparatorChar, separator);
+            var newline = content.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+            var insertAt = last.Index + last.Value.TrimEnd('\r').Length;
+            fileSystem.WriteAllText(projectFile, content.Insert(insertAt, $"{newline}{last.Groups[1].Value}<Compile Include=\"{relative}\" />"));
+            updated.Add(projectFile);
+        }
+
+        return updated;
     }
 
     /// <summary>Legacy projects list every file, so a moved file must be renamed in its Compile item.</summary>

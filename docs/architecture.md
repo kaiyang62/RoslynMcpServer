@@ -9,17 +9,18 @@ in-memory Roslyn `AdhocWorkspace`:
 | Concern | How it is handled |
 |---|---|
 | Solution files | `.sln`, `.slnx`, `.slnf`, or a single `.csproj`; several at once, each project loaded once |
-| Properties & conditions | Lightweight evaluator: `$(Prop)`, `==`/`!=`/`<`/`>`, `and`/`or`/`!`, `Exists()`, `Choose/When`, `Configuration=Debug` by default |
+| Properties & conditions | Lightweight evaluator: `$(Prop)`, string instance functions (`$(Name.EndsWith('Tests'))`, `Replace`, `Substring`, ...), `==`/`!=`/`<`/`>`, `and`/`or`/`!`, `Exists()`, `Choose/When`, `Configuration=Debug` by default |
 | `$(SolutionDir)` | The folder of the loaded solution listing the project, else the nearest folder above it containing a solution |
 | Imports | Nearest `Directory.Build.props/.targets`, `Directory.Packages.props` (CPM) and local `<Import>`s |
 | Multi-targeting | Every framework of `<TargetFrameworks>` is evaluated as an MSBuild inner build and analysed as its own project, named `Lib(net8.0)`; consumers reference the best-matching framework |
-| SDK projects | Implicit `**/*.cs` globbing minus `bin/`, `obj/` and hidden folders; `Compile Remove/Include`; implicit & explicit global usings |
+| SDK projects | Implicit `**/*.cs` globbing minus `bin/`, `obj/` and hidden folders; `Compile Remove/Include`; implicit & explicit global usings; generated AssemblyInfo attributes incl. `InternalsVisibleTo` items; test projects compile as libraries (the test SDK generates `Main`) |
 | Legacy projects | Only the explicit `<Compile Include>` items; `TargetFrameworkVersion`; `DefineConstants` from `'$(Configuration)\|$(Platform)'` groups |
 | DLL reference → project | A `Reference` whose assembly name matches a loaded project becomes a project reference (the nearest one when several match). Projects outside the loaded solutions are found by walking up from the HintPath (`..\Utils\bin\Release\Utils.dll` → `..\Utils\Utils.csproj`), then through the search-roots index |
 | .NET reference assemblies | SDK targeting packs (`dotnet/packs/Microsoft.NETCore.App.Ref`, ASP.NET Core, Windows Desktop) |
 | .NET Framework reference assemblies | Windows "Reference Assemblies", Mono `*-api` folders, or the `Microsoft.NETFramework.ReferenceAssemblies.*` NuGet packages, nearest version first; native DLLs are skipped |
 | NuGet packages | `obj/project.assets.json` from the last restore (exact, transitive); otherwise direct `PackageReference`s from the global packages folder |
 | Source generators | Generators from targeting packs and packages run; opt-in generators (configuration binding, request delegate) only when enabled |
+| Analyzers | SDK NetAnalyzers with the `analysislevel_*` global config for `AnalysisLevel`/`AnalysisMode`; package analyzers; IDE code-style analyzers; `AdditionalFiles` and `build_property.*` values passed as analyzer options |
 | .editorconfig | Every `.editorconfig` up the tree is applied (formatting and diagnostic severities) |
 | Compiler settings | `LangVersion` (or the SDK default), `Nullable`, `AllowUnsafeBlocks`, `OutputType`, `NoWarn` (+ the SDK's default `1701;1702`) |
 | Edits on disk | Every query compares file timestamps: changed, added and deleted files are applied; an edited project file triggers a reload |
@@ -82,9 +83,13 @@ The build treats warnings as errors and enforces `.editorconfig` rules via `Enfo
 
 ## Limitations
 
-- MSBuild property functions (`$([MSBuild]::...)`) and targets from SDKs/NuGet packages are not evaluated.
+- Static MSBuild property functions (`$([MSBuild]::...)`) and targets from SDKs/NuGet packages are not evaluated; string instance
+  functions such as `$(Name.EndsWith('Tests'))` are.
 - No package restore is performed.
-- Only compiler diagnostics (plus source generators) are reported; IDE/CA analyzers are not run.
-- Refactorings that need an options dialog (change signature, extract interface) are not listed.
+- Analyzers run only on request (`includeAnalyzers`): the SDK's CA analyzers with the project's `AnalysisLevel`/`AnalysisMode`
+  rule set, analyzers from NuGet packages, and IDE code-style rules (`includeCodeStyle` or `EnforceCodeStyleInBuild`).
+  Targets that packages add to the build are not run, so a package relying on its own targets may behave differently.
+- Refactorings that need an options dialog are not offered by `get_code_actions`; change signature and extract interface
+  have dedicated tools instead.
 - Edits to `.editorconfig` files are picked up on the next reload.
 - C# only.

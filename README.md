@@ -105,20 +105,22 @@ get "did you mean" suggestions. Multi-targeted projects appear once per framewor
 | `go_to_definition` | Jump from a usage to the declaration |
 | `get_symbol_info` | Signature, modifiers, docs, base types; also for framework/NuGet symbols |
 | `get_type_members` | List a type's members (also framework/NuGet types, optionally inherited) |
-| `find_references` | Find every real usage across all loaded projects |
+| `find_references` | Find every real usage across all loaded projects, each tagged read/write/invocation/creation/...; filter with `kinds` |
 | `find_callers` | Find who calls a method |
+| `get_call_graph` | Multi-hop call tree, outgoing (what it calls, through interfaces into implementations) or incoming |
 | `find_implementations` | Find implementations, derived classes and overrides |
 | `get_type_hierarchy` | See base types, interfaces and derived types |
 | `resolve_stack_trace` | Map an exception's stack frames to source lines |
 | `get_generated_code` | Read source-generator output |
 | `find_unused_symbols` | Find dead code |
 | `get_complexity_metrics` | Find the most complex methods |
+| `analyze_flow` | Data flow (inputs, outputs, captured variables) and control flow (exits, returns) of a statement range or expression |
 
 ### Checking code
 
 | Tool | Use it to |
 |---|---|
-| `get_diagnostics` | Get compiler errors/warnings for a file (fastest; use after each edit), a project, or everything, without building |
+| `get_diagnostics` | Get compiler errors/warnings for a file (fastest; use after each edit), a project, or everything, without building; `includeAnalyzers` adds CA/NuGet analyzer results, `includeCodeStyle` adds IDE rules |
 
 ### Changing code
 
@@ -129,6 +131,9 @@ get "did you mean" suggestions. Multi-targeted projects appear once per framewor
 | `apply_code_action` | Apply one of them by title (e.g. "Implement interface", "Extract method", "using System.Text;") |
 | `organize_usings` | Remove unnecessary usings and sort |
 | `format_document` | Format a file following `.editorconfig` |
+| `fix_all` | Apply the fix for one diagnostic ID everywhere in a document, project or solution |
+| `change_signature` | Reorder, add, remove or rename parameters and update every call site, override and implementation |
+| `extract_interface` | Create an interface from a type's public members and implement it |
 
 All of these accept `preview=true` to see the changed lines without writing. An edit that would introduce compiler
 errors is not written; the errors are returned instead, and `force=true` applies it anyway. Start the server with

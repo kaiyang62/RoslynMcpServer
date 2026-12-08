@@ -66,6 +66,12 @@ public sealed record ProjectDefinition
 
     public IReadOnlyList<string> FrameworkReferences { get; init; } = [];
 
+    /// <summary>Assemblies named by InternalsVisibleTo items (the SDK turns them into attributes).</summary>
+    public IReadOnlyList<string> InternalsVisibleTo { get; init; } = [];
+
+    /// <summary>AdditionalFiles items (full paths), which analyzers read.</summary>
+    public IReadOnlyList<string> AdditionalFiles { get; init; } = [];
+
     public IReadOnlyDictionary<string, string> Properties { get; init; } = new Dictionary<string, string>();
 
     public string Name => Path.GetFileNameWithoutExtension(FilePath);

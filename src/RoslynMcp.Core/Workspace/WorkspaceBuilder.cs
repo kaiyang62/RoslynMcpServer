@@ -17,6 +17,7 @@ public sealed class WorkspaceBuilder(
     IAnalyzerReferenceProvider analyzerProvider) : IWorkspaceBuilder
 {
     private const string GeneratedUsingsFileName = "RoslynMcp.GlobalUsings.g.cs";
+    private const string BuildPropertiesFileName = "RoslynMcp.MSBuildProperties.globalconfig";
 
     public BuiltWorkspace Build(ProjectGraph graph, CancellationToken cancellationToken)
     {
@@ -46,19 +47,23 @@ public sealed class WorkspaceBuilder(
 
                 var documents = sourceResolver.Resolve(definition).Select(f => CreateDocument(id, definition.Directory, f)).ToList();
                 string? usingsPath = null;
-                if (ImplicitUsings.Generate(definition) is { } usings)
+                // One generated file, like the SDK's GlobalUsings.g.cs and AssemblyInfo.cs together.
+                var generated = ImplicitUsings.Generate(definition) + AssemblyInfo.Generate(definition);
+                if (generated.Length > 0)
                 {
                     usingsPath = Path.Combine(definition.Directory, "obj", GeneratedUsingsFileName);
                     documents.Add(DocumentInfo.Create(
                         DocumentId.CreateNewId(id, usingsPath),
                         GeneratedUsingsFileName,
-                        loader: TextLoader.From(TextAndVersion.Create(SourceText.From(usings), VersionStamp.Create())),
+                        loader: TextLoader.From(TextAndVersion.Create(SourceText.From(generated), VersionStamp.Create())),
                         filePath: usingsPath,
                         isGenerated: true));
                 }
 
                 var editorConfigs = EditorConfigFiles(definition.Directory)
-                    .Select(path => DocumentInfo.Create(DocumentId.CreateNewId(id, path), ".editorconfig", loader: new FileSystemTextLoader(fileSystem, path), filePath: path));
+                    .Concat(references.GlobalAnalyzerConfigPaths.Where(fileSystem.FileExists))
+                    .Select(path => DocumentInfo.Create(DocumentId.CreateNewId(id, path), Path.GetFileName(path), loader: new FileSystemTextLoader(fileSystem, path), filePath: path))
+                    .Append(BuildPropertiesConfig(id, definition));
 
                 infos.Add(ProjectInfo.Create(
                     id,
@@ -73,7 +78,9 @@ public sealed class WorkspaceBuilder(
                     projectReferences: build.ProjectReferences.Select(r => new ProjectReference(SelectBuild(builds[r], definition.TargetFramework))),
                     metadataReferences: references.AssemblyPaths.Select(metadataProvider.TryGetReference).OfType<MetadataReference>(),
                     analyzerReferences: references.AnalyzerPaths.Select(analyzerProvider.TryGetReference).OfType<AnalyzerReference>())
-                    .WithAnalyzerConfigDocuments(editorConfigs));
+                    .WithAnalyzerConfigDocuments(editorConfigs)
+                    .WithAdditionalDocuments(definition.AdditionalFiles.Where(fileSystem.FileExists).Select(path =>
+                        DocumentInfo.Create(DocumentId.CreateNewId(id, path), Path.GetFileName(path), loader: new FileSystemTextLoader(fileSystem, path), filePath: path))));
                 states.Add(new ProjectState(id, build, references, usingsPath) { Owner = project });
             }
         }
@@ -81,6 +88,33 @@ public sealed class WorkspaceBuilder(
         var workspace = new AdhocWorkspace(MefHostServices.DefaultHost);
         var solution = workspace.AddSolution(SolutionInfo.Create(SolutionId.CreateNewId(), VersionStamp.Create(), graph.RootPaths[0], infos));
         return new BuiltWorkspace(solution, states, warnings.Distinct(StringComparer.Ordinal).ToArray());
+    }
+
+    /// <summary>
+    /// The equivalent of the SDK's GeneratedMSBuildEditorConfig: MSBuild properties analyzers read as
+    /// <c>build_property.*</c> options (namespace/folder rules, whether code style is enforced in build).
+    /// </summary>
+    private static DocumentInfo BuildPropertiesConfig(ProjectId id, ProjectDefinition definition)
+    {
+        var properties = new Dictionary<string, string?>(StringComparer.Ordinal)
+        {
+            ["TargetFramework"] = definition.TargetFramework.Moniker,
+            ["RootNamespace"] = definition.GetProperty("RootNamespace") ?? definition.AssemblyName,
+            ["ProjectDir"] = definition.Directory + Path.DirectorySeparatorChar,
+            ["EnforceCodeStyleInBuild"] = definition.GetProperty("EnforceCodeStyleInBuild") ?? "false",
+            ["EnableNETAnalyzers"] = definition.GetProperty("EnableNETAnalyzers"),
+            ["AnalysisLevel"] = definition.GetProperty("AnalysisLevel"),
+            ["TreatWarningsAsErrors"] = definition.GetProperty("TreatWarningsAsErrors"),
+            ["EnforceExtendedAnalyzerRules"] = definition.GetProperty("EnforceExtendedAnalyzerRules"),
+            ["IsRoslynComponent"] = definition.GetProperty("IsRoslynComponent"),
+        };
+        var text = "is_global = true\n" + string.Concat(properties.Where(p => p.Value is not null).Select(p => $"build_property.{p.Key} = {p.Value}\n"));
+        var path = Path.Combine(definition.Directory, "obj", BuildPropertiesFileName);
+        return DocumentInfo.Create(
+            DocumentId.CreateNewId(id, path),
+            BuildPropertiesFileName,
+            loader: TextLoader.From(TextAndVersion.Create(SourceText.From(text), VersionStamp.Create())),
+            filePath: path);
     }
 
     /// <summary>Every .editorconfig from the project folder up to the root; Roslyn applies "root = true" itself.</summary>

@@ -10,7 +10,8 @@ namespace RoslynMcp.Core.References;
 public sealed class MetadataReferenceResolver(
     IFileSystem fileSystem,
     IFrameworkReferenceResolver frameworkResolver,
-    IPackageReferenceResolver packageResolver) : IMetadataReferenceResolver
+    IPackageReferenceResolver packageResolver,
+    ISdkAnalyzerProvider? sdkAnalyzers = null) : IMetadataReferenceResolver
 {
     public ResolvedReferences Resolve(LoadedProject project)
     {
@@ -68,6 +69,17 @@ public sealed class MetadataReferenceResolver(
             analyzers[Path.GetFileName(analyzer)] = analyzer;
         }
 
-        return new ResolvedReferences(ordered, framework.Source, warnings) { AnalyzerPaths = analyzers.Values.ToArray() };
+        // The SDK's .NET analyzers; a package of the same name (Microsoft.CodeAnalysis.NetAnalyzers) wins.
+        var sdk = sdkAnalyzers?.Resolve(definition) ?? SdkAnalyzers.None;
+        foreach (var analyzer in sdk.AnalyzerPaths)
+        {
+            analyzers.TryAdd(Path.GetFileName(analyzer), analyzer);
+        }
+
+        return new ResolvedReferences(ordered, framework.Source, warnings)
+        {
+            AnalyzerPaths = analyzers.Values.ToArray(),
+            GlobalAnalyzerConfigPaths = sdk.GlobalConfigPaths,
+        };
     }
 }

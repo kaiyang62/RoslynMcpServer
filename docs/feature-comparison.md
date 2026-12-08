@@ -46,11 +46,11 @@ Legend: ✅ implemented · ➖ covered by another tool · ❌ not implemented (w
 | Type members (also referenced assemblies, inherited) | ✅ `get_type_members` | ✅ | ✅ | ✅ |
 | File outline | ✅ `get_document_outline` | ✅ | ✅ | ✅ |
 | Find references | ✅ `find_references` | ✅ (classified) | ✅ (classified) | ✅ |
-| Classify references as read/write/invocation | ❌ medium priority | ✅ | ✅ | — |
+| Classify references as read/write/invocation | ✅ `find_references` (`kind` per reference, `kindCounts`, `kinds` filter) | ✅ | ✅ | — |
 | Implementations / derived types / overrides | ✅ `find_implementations` | ✅ | ✅ | ✅ |
 | Type hierarchy | ✅ `get_type_hierarchy` | ✅ | ✅ | — |
 | Callers (direct vs via override) | ✅ `find_callers` | ✅ | ✅ | — |
-| Multi-hop call graph, outgoing calls | ❌ medium priority | ✅ | ✅ | — |
+| Multi-hop call graph, outgoing calls | ✅ `get_call_graph` (outgoing through interfaces into implementations; incoming via interface/base members) | ✅ | ✅ | — |
 | Overloads of a method | ➖ name resolution returns all overloads | ✅ | ✅ | — |
 | Resolve a stack trace | ✅ `resolve_stack_trace` (async, lambdas, foreign paths) | ✅ | ✅ | — |
 | Generated code | ✅ `get_generated_code` | ✅ | ✅ | — |
@@ -62,7 +62,7 @@ Legend: ✅ implemented · ➖ covered by another tool · ❌ not implemented (w
 |---|---|---|---|---|
 | Compiler errors/warnings per file/project/solution | ✅ `get_diagnostics` | ✅ | ✅ | — |
 | Source generators run | ✅ (incl. opt-in generator gating) | ✅ | ✅ | — |
-| Analyzer diagnostics (CA/IDE/third-party analyzers) | ❌ **highest-priority next step** | ✅ | ✅ | — |
+| Analyzer diagnostics (CA/IDE/third-party analyzers) | ✅ `get_diagnostics includeAnalyzers/includeCodeStyle` (SDK CA rules per `AnalysisLevel`, NuGet analyzers, IDE rules, `.editorconfig` severities) | ✅ | ✅ | — |
 | Validate a snippet without writing | ❌ (use `preview` on edits) | ✅ | — | — |
 
 ### Editing
@@ -74,8 +74,8 @@ Legend: ✅ implemented · ➖ covered by another tool · ❌ not implemented (w
 | Roslyn refactorings (extract method/variable, inline, implement interface, generate constructor, encapsulate field, move type to file, convert ...) | ✅ same two tools: every refactoring shipped with Roslyn's Features | ✅ (16 dedicated tools) | ✅ | partly |
 | Format document (.editorconfig aware) | ✅ `format_document` | ✅ | — | — |
 | Organize / remove unused usings (multi-target aware) | ✅ `organize_usings` | ✅ | — | ✅ |
-| Change signature, extract interface (need option dialogs) | ❌ medium priority (needs custom option handling) | ✅ | ✅ | — |
-| Fix all occurrences of a diagnostic | ❌ medium priority | ✅ | — | — |
+| Change signature, extract interface | ✅ `change_signature` (call sites, named args, overrides, implementations, `<param>` docs), `extract_interface` | ✅ | ✅ | — |
+| Fix all occurrences of a diagnostic | ✅ `fix_all` (compiler, CA, IDE and package-fixer IDs; document/project/solution) | ✅ | — | — |
 | Add/overwrite/move member as text | ❌ agents' own editing tools already do this | — | — | ✅ |
 | Undo via git branches | ❌ out of scope (use git) | — | — | ✅ |
 
@@ -85,7 +85,7 @@ Legend: ✅ implemented · ➖ covered by another tool · ❌ not implemented (w
 |---|---|---|---|
 | Unused code | ✅ `find_unused_symbols` | ✅ | ✅ |
 | Complexity metrics | ✅ `get_complexity_metrics` | ✅ | ✅ |
-| Data-flow / control-flow analysis | ❌ medium priority | ✅ | ✅ |
+| Data-flow / control-flow analysis | ✅ `analyze_flow` | ✅ | ✅ |
 | Async misuse | ➖ enforced at build time by RMCP0004/0005 in this repo; no tool | ✅ | ✅ |
 | God objects, large classes, naming, architecture rules, circular dependencies, DI registrations, reflection usage, test coverage mapping, API diffs, IL | ❌ low priority / out of scope | ✅ | ✅ |
 
@@ -96,18 +96,18 @@ agents already have.
 
 ## Count
 
-- **Before this round:** 13 tools, all read-only.
-- **Now:** 23 tools: 19 read-only, plus 4 that edit files (`rename_symbol`, `apply_code_action`, `format_document`,
-  `organize_usings`), which can be hidden with `--readOnly true`.
+- **First release:** 13 tools, all read-only.
+- **Second round:** 23 tools (19 read-only, 4 editing).
+- **Now:** 28 tools: 21 read-only, plus 7 that edit files (`rename_symbol`, `apply_code_action`, `format_document`,
+  `organize_usings`, `fix_all`, `change_signature`, `extract_interface`), which can be hidden with `--readOnly true`.
 
 `get_code_actions` / `apply_code_action` give access to all of Roslyn's built-in refactorings and fixes (about 100
 providers), which several servers otherwise expose as separate tools.
 
 ## Suggested next steps, by value
 
-1. **Analyzer diagnostics:** run CA/IDE and NuGet analyzers already referenced by the projects (the analyzer
-   assemblies are resolved already; add `CompilationWithAnalyzers`). This also enables "fix all" for analyzer IDs.
-2. **Reference classification:** tag each reference as read, write, invocation, nameof, or type usage.
-3. **Call graph:** outgoing calls and multi-hop paths.
-4. **Change signature / extract interface:** supply options programmatically for `CodeActionWithOptions`.
-5. **Data-flow / control-flow** for a selected range.
+All medium- and high-priority gaps are closed. What remains is low priority:
+
+1. **Attribute usages, extension methods, operators** as dedicated searches.
+2. **Validate a snippet** without writing (today: `preview=true` on an edit).
+3. **Architecture audits** (circular dependencies, layering rules, DI registrations), if there is demand.

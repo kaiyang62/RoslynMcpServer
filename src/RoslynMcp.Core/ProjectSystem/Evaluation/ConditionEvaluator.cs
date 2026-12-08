@@ -61,8 +61,7 @@ public sealed class ConditionEvaluator(Func<string, bool> pathExists)
             }
             else if (c == '$' && i + 1 < text.Length && text[i + 1] == '(')
             {
-                var end = text.IndexOf(')', i);
-                end = end < 0 ? text.Length - 1 : end;
+                var end = ClosingParenthesis(text, i + 1);
                 tokens.Add(new Token(TokenKind.String, text[i..(end + 1)]));
                 i = end + 1;
             }
@@ -79,6 +78,31 @@ public sealed class ConditionEvaluator(Func<string, bool> pathExists)
         }
 
         return tokens;
+    }
+
+    /// <summary>The ')' closing the '(' at <paramref name="open"/>, skipping quoted text: "$(Name.EndsWith('x'))".</summary>
+    private static int ClosingParenthesis(string text, int open)
+    {
+        var depth = 0;
+        for (var i = open; i < text.Length; i++)
+        {
+            switch (text[i])
+            {
+                case '(':
+                    depth++;
+                    break;
+                case ')' when --depth == 0:
+                    return i;
+                case '\'' or '"' or '`':
+                    var close = text.IndexOf(text[i], i + 1);
+                    i = close < 0 ? text.Length : close;
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        return text.Length - 1;
     }
 
     private enum TokenKind

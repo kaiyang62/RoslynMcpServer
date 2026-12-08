@@ -41,6 +41,7 @@ public static class ServiceCollectionExtensions
             new FrameworkReferenceResolver(environment.CreateFrameworkProviders(sp.GetRequiredService<IFileSystem>())));
         services.AddSingleton<IPackageReferenceResolver>(sp =>
             new PackageReferenceResolver(sp.GetRequiredService<IFileSystem>(), environment.NuGetPackagesRoot));
+        services.AddSingleton<ISdkAnalyzerProvider>(sp => new SdkAnalyzerProvider(sp.GetRequiredService<IFileSystem>(), environment.DotNetRoot));
         services.AddSingleton<IMetadataReferenceResolver, MetadataReferenceResolver>();
         services.AddSingleton<IMetadataReferenceProvider, CachingMetadataReferenceProvider>();
         services.AddSingleton<IAnalyzerReferenceProvider, IsolatedAnalyzerReferenceProvider>();
@@ -61,15 +62,21 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<ISymbolSearchService, SymbolSearchService>();
         services.AddSingleton<ISymbolNavigationService, SymbolNavigationService>();
         services.AddSingleton<IReferenceService, ReferenceService>();
+        services.AddSingleton<ICallGraphService, CallGraphService>();
+        services.AddSingleton<IAnalyzerService, AnalyzerService>();
         services.AddSingleton<IDocumentService, DocumentService>();
         services.AddSingleton<IStackTraceService, StackTraceService>();
         services.AddSingleton<ICodeAnalysisService, CodeAnalysisService>();
+        services.AddSingleton<IFlowAnalysisService, FlowAnalysisService>();
 
         // Editing
         services.AddSingleton<ISolutionChangeApplier, SolutionChangeApplier>();
         services.AddSingleton<IRenameService, RenameService>();
         services.AddSingleton<CodeActionCatalog>();
         services.AddSingleton<ICodeActionService, CodeActionService>();
+        services.AddSingleton<IFixAllService, FixAllService>();
+        services.AddSingleton<IChangeSignatureService, ChangeSignatureService>();
+        services.AddSingleton<IExtractInterfaceService, ExtractInterfaceService>();
         services.AddSingleton<IFormattingService, FormattingService>();
         return services;
     }

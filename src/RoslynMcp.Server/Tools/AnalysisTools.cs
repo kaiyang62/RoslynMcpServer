@@ -7,7 +7,7 @@ using RoslynMcp.Core.Services;
 namespace RoslynMcp.Server.Tools;
 
 [McpServerToolType]
-public sealed class AnalysisTools(IStackTraceService stackTraces, ICodeAnalysisService analysis, ILogger<AnalysisTools> logger)
+public sealed class AnalysisTools(IStackTraceService stackTraces, ICodeAnalysisService analysis, IFlowAnalysisService flow, ILogger<AnalysisTools> logger)
 {
     [McpServerTool(Name = "resolve_stack_trace", Title = "Resolve stack trace", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("Maps each frame of a .NET exception stack trace to the method and source line in this solution, including async methods and lambdas, and paths from other machines. Frames outside the solution are marked isUserCode=false.")]
@@ -34,6 +34,17 @@ public sealed class AnalysisTools(IStackTraceService stackTraces, ICodeAnalysisS
         [Description("Maximum results (default 50).")] int limit = 50,
         CancellationToken cancellationToken = default) =>
         ToolGuard.RunAsync(logger, async () => (IReadOnlyList<MemberComplexity>)(await analysis.GetComplexityMetricsAsync(filePath, projectName, minimumComplexity, cancellationToken).ConfigureAwait(false)).Take(Math.Max(1, limit)).ToArray());
+
+    [McpServerTool(Name = "analyze_flow", Title = "Data and control flow", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [Description("Data-flow and control-flow analysis of the statements (or the expression) in a line range: variables flowing in (parameters an extracted method needs) and out (values it must return), declared/read/written/captured variables, whether 'this' is used, and jumps (return/break/continue) leaving the selection. Use before extracting or moving code, or to understand a block.")]
+    public Task<FlowAnalysis> AnalyzeFlowAsync(
+        [Description("Absolute path of the .cs file.")] string filePath,
+        [Description("1-based first line of the selection.")] int startLine,
+        [Description("1-based last line (default: startLine).")] int? endLine = null,
+        [Description("Optional 1-based start column, to select part of a line (e.g. one expression).")] int? startColumn = null,
+        [Description("Optional 1-based end column (exclusive).")] int? endColumn = null,
+        CancellationToken cancellationToken = default) =>
+        ToolGuard.RunAsync(logger, () => flow.AnalyzeAsync(filePath, startLine, endLine ?? startLine, startColumn, endColumn, cancellationToken));
 
     [McpServerTool(Name = "get_generated_code", Title = "Generated code", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("Lists code produced by source generators ([GeneratedRegex], LoggerMessage, JSON, ...) and implicit global usings. Pass hintName to read one file's text.")]
