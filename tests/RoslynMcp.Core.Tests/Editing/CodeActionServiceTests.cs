@@ -1,3 +1,4 @@
+using System.Globalization;
 using RoslynMcp.Core.Editing;
 using RoslynMcp.Core.Services;
 using RoslynMcp.Core.Tests.Fakes;
@@ -40,6 +41,7 @@ public sealed class CodeActionServiceTests
     [Fact]
     public async Task ImplementInterface_IsOfferedAndApplied()
     {
+        CultureInfo.CurrentUICulture = CultureInfo.InvariantCulture; // Roslyn localizes action titles.
         var (fs, manager, actions) = await LoadAsync(("Shape.cs", """
             namespace App;
 
@@ -86,6 +88,7 @@ public sealed class CodeActionServiceTests
     [Fact]
     public async Task ExtractMethod_OnASelection()
     {
+        CultureInfo.CurrentUICulture = CultureInfo.InvariantCulture; // Roslyn localizes action titles.
         var (fs, manager, actions) = await LoadAsync(("Calc.cs", """
             namespace App;
 

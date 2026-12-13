@@ -21,7 +21,10 @@ public sealed record SymbolDetails(
     IReadOnlyList<string> Modifiers,
     string? Documentation,
     string? Type,
-    IReadOnlyList<string> BaseTypes);
+    IReadOnlyList<string> BaseTypes)
+{
+    public IReadOnlyList<string>? UnionCaseTypes { get; init; }
+}
 
 public sealed record SymbolSource(SymbolSummary Symbol, string FilePath, int StartLine, int EndLine, string Text);
 
@@ -48,7 +51,13 @@ public sealed record TypeHierarchy(
     SymbolSummary Type,
     IReadOnlyList<SymbolSummary> BaseTypes,
     IReadOnlyList<SymbolSummary> Interfaces,
-    IReadOnlyList<SymbolSummary> DerivedTypes);
+    IReadOnlyList<SymbolSummary> DerivedTypes)
+{
+    /// <summary>Compiler-known direct descendants, distinct from the transitive solution search.</summary>
+    public ClosedHierarchy? ClosedHierarchy { get; init; }
+}
+
+public sealed record ClosedHierarchy(IReadOnlyList<string> DirectDerivedTypes, bool IsComplete);
 
 /// <param name="Name">Member name; constructors use the type name.</param>
 /// <param name="Signature">C# signature with accessibility and modifiers, e.g. "public override double Area()".</param>

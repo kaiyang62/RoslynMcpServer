@@ -1,3 +1,4 @@
+using System.Globalization;
 using RoslynMcp.Core.Editing;
 using RoslynMcp.Core.Services;
 using RoslynMcp.IntegrationTests.Infrastructure;
@@ -59,6 +60,7 @@ public sealed class EditingTests : IAsyncLifetime
     [Fact]
     public async Task CodeAction_ImplementInterface_InSdkProject()
     {
+        CultureInfo.CurrentUICulture = CultureInfo.InvariantCulture; // Roslyn localizes action titles.
         _fixture.WriteFile("src/Modern.Core/Greeting/QuietGreeter.cs", """
             namespace Modern.Core.Greeting;
 

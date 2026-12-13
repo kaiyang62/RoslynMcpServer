@@ -76,6 +76,57 @@ public sealed class McpServerEndToEndTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Net11_OverStdio_ReportsCompilerSettingsAndCSharp15Types()
+    {
+        var directory = Directory.CreateDirectory(Path.Combine(_root, "Net11")).FullName;
+        var project = Path.Combine(directory, "Net11.csproj");
+        var source = Path.Combine(directory, "Results.cs");
+        await File.WriteAllTextAsync(project, """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net11.0</TargetFramework>
+                <Features>$(Features);runtime-async=on</Features>
+              </PropertyGroup>
+            </Project>
+            """, Ct);
+        await File.WriteAllTextAsync(source, """
+            namespace Example;
+            public closed record State;
+            public record Pending : State;
+            public record Queued : Pending;
+            public record Done : State;
+            public union Result(State, string);
+            public static class TextExtensions
+            {
+                extension(string text)
+                {
+                    public char this[long index] => text[(int)index];
+                }
+            }
+            """, Ct);
+
+        var workspace = Text(await CallAsync("load_solution", new() { ["path"] = project }));
+        Assert.Contains("\"languageVersion\":\"15.0\"", workspace, StringComparison.Ordinal);
+        Assert.Contains("\"runtimeAsync\":\"on\"", workspace, StringComparison.Ordinal);
+        var diagnostics = Text(await CallAsync("get_diagnostics", new() { ["minimumSeverity"] = "Error" }));
+        Assert.Contains("\"errorCount\":0", diagnostics, StringComparison.Ordinal);
+
+        var search = Text(await CallAsync("search_symbols", new() { ["query"] = "Result", ["kind"] = "union" }));
+        Assert.Contains("\"kind\":\"union\"", search, StringComparison.Ordinal);
+        var union = Text(await CallAsync("get_symbol_info", new() { ["symbolName"] = "Example.Result" }));
+        Assert.Contains("\"unionCaseTypes\":[\"Example.State\",\"string\"]", union, StringComparison.Ordinal);
+        var state = Text(await CallAsync("get_symbol_info", new() { ["symbolName"] = "Example.State" }));
+        Assert.Contains("\"modifiers\":[\"closed\"]", state, StringComparison.Ordinal);
+        var hierarchy = Text(await CallAsync("get_type_hierarchy", new() { ["symbolName"] = "Example.State" }));
+        Assert.Contains("Example.Queued", hierarchy, StringComparison.Ordinal);
+        Assert.Contains("\"directDerivedTypes\":[\"Example.Done\",\"Example.Pending\"]", hierarchy, StringComparison.Ordinal);
+        Assert.Contains("\"isComplete\":true", hierarchy, StringComparison.Ordinal);
+        var outline = Text(await CallAsync("get_document_outline", new() { ["filePath"] = source }));
+        Assert.Contains("\"name\":\"extension(string text)\"", outline, StringComparison.Ordinal);
+        Assert.Contains("\"kind\":\"indexer\"", outline, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task UnknownSymbol_ReturnsReadableToolError()
     {
         var result = await CallAsync("get_symbol_info", new() { ["symbolName"] = "Calculatr" });

@@ -22,7 +22,7 @@ in-memory Roslyn `AdhocWorkspace`:
 | Source generators | Generators from targeting packs and packages run; opt-in generators (configuration binding, request delegate) only when enabled |
 | Analyzers | SDK NetAnalyzers with the `analysislevel_*` global config for `AnalysisLevel`/`AnalysisMode`; package analyzers; IDE code-style analyzers; `AdditionalFiles` and `build_property.*` values passed as analyzer options |
 | .editorconfig | Every `.editorconfig` up the tree is applied (formatting and diagnostic severities) |
-| Compiler settings | `LangVersion` (or the SDK default), `Nullable`, `AllowUnsafeBlocks`, `OutputType`, `NoWarn` (+ the SDK's default `1701;1702`) |
+| Compiler settings | `LangVersion` (or the SDK default), `runtime-async` from `Features`, interceptor namespaces, `Nullable`, `AllowUnsafeBlocks`, `OutputType`, `NoWarn` (+ the SDK's default `1701;1702`) |
 | Edits on disk | Every query compares file timestamps: changed, added and deleted files are applied; an edited project file triggers a reload |
 
 ## Repository layout
@@ -61,12 +61,9 @@ dotnet build RoslynMcp.slnx
 dotnet test RoslynMcp.slnx
 ```
 
-Package versions are managed centrally in `Directory.Packages.props` (CPM). The target framework of every project
-except the analyzer (which must be `netstandard2.0`) is configurable, default `net10.0`:
-
-```bash
-dotnet test RoslynMcp.slnx
-```
+Package versions are managed centrally in `Directory.Packages.props` (CPM). Core, Server and the tests target
+`net11.0` with `runtime-async=on` in `Directory.Build.props`. The compiler-hosted analyzer stays on
+`netstandard2.0`. The integration tests check `MethodImplAttributes.Async` on compiled Core and Server methods.
 
 ## Code style
 

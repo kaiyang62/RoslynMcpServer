@@ -57,7 +57,7 @@ public sealed class ReferenceTools(IReferenceService references, ICallGraphServi
         ToolGuard.RunAsync(logger, () => callGraph.GetCallGraphAsync(new SymbolQuery(symbolName, filePath, line, column), new CallGraphRequest(direction, depth, includeExternal, maxNodes), cancellationToken));
 
     [McpServerTool(Name = "get_type_hierarchy", Title = "Type hierarchy", ReadOnly = true, Idempotent = true, OpenWorld = false)]
-    [Description("Shows a type's base classes, all implemented interfaces and all derived types across the solution. Given a member, uses its containing type.")]
+    [Description("Shows base classes, implemented interfaces and all derived types across the solution. For closed types, also reports direct descendants and whether the compiler knows the complete set. Given a member, uses its containing type.")]
     public Task<TypeHierarchy> GetTypeHierarchyAsync(
         [Description(SymbolTools.SymbolNameDescription)] string? symbolName = null,
         [Description(SymbolTools.FilePathDescription)] string? filePath = null,
