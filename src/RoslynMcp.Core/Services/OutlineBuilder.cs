@@ -48,6 +48,10 @@ internal static partial class OutlineBuilder
             case BaseNamespaceDeclarationSyntax ns:
                 yield return Node("namespace", ns.Name.ToString(), null, ns, Members(ns).ToArray());
                 break;
+            case ExtensionBlockDeclarationSyntax extension:
+                var receiver = $"extension{extension.TypeParameterList}{extension.ParameterList}";
+                yield return Node("extension", receiver, $"{receiver} {extension.ConstraintClauses}", extension, Members(extension).ToArray());
+                break;
             case BaseTypeDeclarationSyntax type:
                 var keyword = type switch
                 {

@@ -48,6 +48,25 @@ public sealed class CompilationSettingsTests
     }
 
     [Fact]
+    public void ParseOptions_UseProjectRuntimeAsyncFlagAlongsideInterceptors()
+    {
+        var project = Project("net11.0") with
+        {
+            Properties = new Dictionary<string, string>
+            {
+                ["Features"] = ";runtime-async=on;runtime-async=off",
+                ["InterceptorsNamespaces"] = "My.Interceptors",
+            },
+        };
+
+        var features = CompilationSettings.CreateParseOptions(project).Features;
+
+        Assert.Equal("off", features["runtime-async"]);
+        Assert.Equal("My.Interceptors", features["InterceptorsNamespaces"]);
+        Assert.False(CompilationSettings.CreateParseOptions(Project("net11.0")).Features.ContainsKey("runtime-async"));
+    }
+
+    [Fact]
     public void ParseOptions_WithoutInterceptors_HaveNoFeatureFlag()
     {
         Assert.False(CompilationSettings.CreateParseOptions(Project("net8.0")).Features.ContainsKey("InterceptorsNamespaces"));
@@ -58,6 +77,8 @@ public sealed class CompilationSettingsTests
     [InlineData("netstandard2.0", null, LanguageVersion.CSharp7_3)]
     [InlineData("net6.0", null, LanguageVersion.CSharp10)]
     [InlineData("net8.0", null, LanguageVersion.CSharp12)]
+    [InlineData("net11.0", null, LanguageVersion.CSharp15)]
+    [InlineData("net11.0", "14.0", LanguageVersion.CSharp14)]
     [InlineData("net48", "latest", LanguageVersion.Latest)]
     [InlineData("net48", "10.0", LanguageVersion.CSharp10)]
     public void LanguageVersion_FollowsSdkDefaultsUnlessSet(string moniker, string? langVersion, LanguageVersion expected)

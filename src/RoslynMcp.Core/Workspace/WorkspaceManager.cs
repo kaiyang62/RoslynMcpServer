@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Text;
 using RoslynMcp.Core.IO;
 using RoslynMcp.Core.Models;
@@ -248,6 +249,7 @@ public sealed class WorkspaceManager(
         {
             var definition = p.Project.Definition;
             var roslynProject = solution.GetProject(p.Id)!;
+            var options = (CSharpParseOptions)roslynProject.ParseOptions!;
             return new ProjectSummary(
                 roslynProject.Name,
                 definition.FilePath,
@@ -262,6 +264,8 @@ public sealed class WorkspaceManager(
                 p.References.FrameworkSource,
                 p.Project.IsInSolution)
             {
+                LanguageVersion = options.LanguageVersion.ToDisplayString(),
+                RuntimeAsync = options.Features.GetValueOrDefault("runtime-async"),
                 PackageReferences = definition.PackageReferences.Select(r => r.Version is null ? r.Id : $"{r.Id} {r.Version}").ToArray(),
                 Solutions = p.Owner.Solutions.Select(Path.GetFileName).OfType<string>().ToArray(),
             };

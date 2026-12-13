@@ -1,6 +1,8 @@
+using System.Diagnostics;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol;
 using ModelContextProtocol.Client;
+using ModelContextProtocol.Protocol;
 using RoslynMcp.Core.Services;
 using RoslynMcp.IntegrationTests.Infrastructure;
 using RoslynMcp.Server.Hosting;
@@ -83,16 +85,20 @@ public sealed class LoggingTests : IDisposable
     public async Task Server_WritesNothingToStandardError()
     {
         var root = TestAssets.CopyMixedSolution();
-        var stderr = new List<string>();
         try
         {
-            var transport = new StdioClientTransport(new StdioClientTransportOptions
+            // Capture the server's stderr directly, without a Windows shell and its AutoRun output.
+            using var server = Process.Start(new ProcessStartInfo("dotnet")
             {
-                Name = "roslyn-mcp",
-                Command = "dotnet",
-                Arguments = [TestAssets.ServerAssemblyPath, "--solution", Path.Combine(root, "MixedSolution.sln"), "--logDirectory", _logDirectory],
-                StandardErrorLines = line => { lock (stderr) { stderr.Add(line); } },
-            });
+                ArgumentList = { TestAssets.ServerAssemblyPath, "--solution", Path.Combine(root, "MixedSolution.sln"), "--logDirectory", _logDirectory },
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            })!;
+            var stderr = server.StandardError.ReadToEndAsync(Ct);
+            var transport = new StreamClientTransport(server.StandardInput.BaseStream, server.StandardOutput.BaseStream);
             await using (var client = await McpClient.CreateAsync(transport, cancellationToken: Ct))
             {
                 await client.ListToolsAsync(cancellationToken: Ct);
@@ -101,11 +107,10 @@ public sealed class LoggingTests : IDisposable
                 Assert.True(missing.IsError);
             }
 
-            lock (stderr)
-            {
-                Assert.Empty(stderr);
-            }
-
+            server.StandardInput.Close();
+            await server.WaitForExitAsync(Ct).WaitAsync(TimeSpan.FromSeconds(15), Ct);
+            Assert.Empty(await stderr);
+            Assert.Equal(0, server.ExitCode);
             Assert.Equal(string.Empty, ReadLog());
         }
         finally

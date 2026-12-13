@@ -3,7 +3,7 @@
     Shared build settings for every project in this repository.
   -->
   <PropertyGroup>
-    <RoslynMcpTargetFramework>net10.0</RoslynMcpTargetFramework>
+    <RoslynMcpTargetFramework>net11.0</RoslynMcpTargetFramework>
     <RepoRoot>$(MSBuildThisFileDirectory)</RepoRoot>
 
     <LangVersion>latest</LangVersion>
@@ -20,6 +20,7 @@
 
   <PropertyGroup Condition="'$(MSBuildProjectName)' != 'RoslynMcp.Analyzers'">
     <TargetFramework>$(RoslynMcpTargetFramework)</TargetFramework>
+    <Features Condition="'$(TargetFramework)' == 'net11.0'">$(Features);runtime-async=on</Features>
   </PropertyGroup>
 
   <PropertyGroup Condition="$(MSBuildProjectName.EndsWith('Tests'))">

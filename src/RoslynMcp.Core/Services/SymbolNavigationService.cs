@@ -27,7 +27,12 @@ public sealed partial class SymbolNavigationService(ISolutionProvider solutionPr
             Modifiers(s),
             Summary(s.GetDocumentationCommentXml(cancellationToken: cancellationToken)),
             TypeOf(s),
-            BaseTypes(s))).ToArray();
+            BaseTypes(s))
+        {
+            UnionCaseTypes = s is INamedTypeSymbol { IsUnion: true } union
+                ? union.UnionCaseTypes.Select(t => t.ToDisplayString()).ToArray()
+                : null,
+        }).ToArray();
     }
 
     public async Task<IReadOnlyList<SymbolSource>> GetSymbolSourceAsync(SymbolQuery query, CancellationToken cancellationToken)
@@ -150,7 +155,11 @@ public sealed partial class SymbolNavigationService(ISolutionProvider solutionPr
             modifiers.Add("static");
         }
 
-        if (symbol.IsAbstract && !isStaticClass && symbol is not INamedTypeSymbol { TypeKind: TypeKind.Interface } && symbol.ContainingType?.TypeKind != TypeKind.Interface)
+        if (symbol is INamedTypeSymbol { IsClosed: true })
+        {
+            modifiers.Add("closed");
+        }
+        else if (symbol.IsAbstract && !isStaticClass && symbol is not INamedTypeSymbol { TypeKind: TypeKind.Interface } && symbol.ContainingType?.TypeKind != TypeKind.Interface)
         {
             modifiers.Add("abstract");
         }

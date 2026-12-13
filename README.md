@@ -7,7 +7,8 @@ DLLs (`HintPath`). It never runs MSBuild.
 
 ## Requirements
 
-- .NET SDK 8.0 or later (to build and run the server).
+- .NET 11 SDK (11.0.100 or later in the 11.0 line) to build, and .NET 11 runtime to run the server.
+  Analysed projects can still target earlier frameworks.
 - For .NET Framework projects on macOS/Linux, or without Visual Studio: the
   `Microsoft.NETFramework.ReferenceAssemblies.net4xx` packages in your NuGet cache (any `dotnet restore` of a project
   targeting `net4xx` downloads them) or Mono. Without them the server still works, but with approximate references,
@@ -20,7 +21,9 @@ DLLs (`HintPath`). It never runs MSBuild.
 dotnet build src/RoslynMcp.Server -c Release
 ```
 
-The server is `src/RoslynMcp.Server/bin/Release/net10.0/RoslynMcp.Server.dll`.
+The server is `src/RoslynMcp.Server/bin/Release/net11.0/RoslynMcp.Server.dll`.
+Core and Server use [Runtime Async](https://learn.microsoft.com/dotnet/core/whats-new/dotnet-11/runtime).
+Each loaded project keeps its own compiler settings.
 
 ## Register with your agent
 
@@ -99,17 +102,17 @@ get "did you mean" suggestions. Multi-targeted projects appear once per framewor
 
 | Tool | Use it to |
 |---|---|
-| `search_symbols` | Find a type or member by (part of) its name, instead of grep |
-| `get_document_outline` | See a file's types and members with line ranges, instead of reading it |
+| `search_symbols` | Find a type or member by name, including C# 15 unions with `kind: "union"` |
+| `get_document_outline` | See types and members with line ranges, including extension blocks and their indexers |
 | `get_symbol_source` | Read one method/property/class only |
 | `go_to_definition` | Jump from a usage to the declaration |
-| `get_symbol_info` | Signature, modifiers, docs, base types; also for framework/NuGet symbols |
+| `get_symbol_info` | Inspect signatures, modifiers, docs, base types and `unionCaseTypes`, including for framework/NuGet symbols |
 | `get_type_members` | List a type's members (also framework/NuGet types, optionally inherited) |
 | `find_references` | Find every real usage across all loaded projects, each tagged read/write/invocation/creation/...; filter with `kinds` |
 | `find_callers` | Find who calls a method |
 | `get_call_graph` | Multi-hop call tree, outgoing (what it calls, through interfaces into implementations) or incoming |
 | `find_implementations` | Find implementations, derived classes and overrides |
-| `get_type_hierarchy` | See base types, interfaces and derived types |
+| `get_type_hierarchy` | See base types, interfaces and derived types. For `closed` types, `closedHierarchy` lists direct descendants and whether the set is complete |
 | `resolve_stack_trace` | Map an exception's stack frames to source lines |
 | `get_generated_code` | Read source-generator output |
 | `find_unused_symbols` | Find dead code |
@@ -143,6 +146,6 @@ errors is not written; the errors are returned instead, and `force=true` applies
 
 | Tool | Use it to |
 |---|---|
-| `get_workspace_info` | See what is loaded and any load warnings |
+| `get_workspace_info` | Check load warnings, each project's effective C# `languageVersion` and its `runtimeAsync` flag when explicitly set |
 | `load_solution` | Load or add solutions at runtime |
 | `refresh_workspace` | See what changed on disk (every query already picks up file changes) |

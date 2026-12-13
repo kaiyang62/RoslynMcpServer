@@ -14,6 +14,11 @@ public sealed record ProjectSummary(
     string FrameworkSource,
     bool IsInSolution)
 {
+    public required string LanguageVersion { get; init; }
+
+    /// <summary>Explicit runtime-async compiler flag, if configured by this project.</summary>
+    public string? RuntimeAsync { get; init; }
+
     /// <summary>Direct PackageReferences ("Id Version").</summary>
     public IReadOnlyList<string> PackageReferences { get; init; } = [];
 

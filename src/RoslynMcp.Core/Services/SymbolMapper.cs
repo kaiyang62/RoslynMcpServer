@@ -51,6 +51,7 @@ public static class SymbolMapper
 
     public static string GetKind(ISymbol symbol) => symbol switch
     {
+        INamedTypeSymbol { IsUnion: true } => "union",
         INamedTypeSymbol { IsRecord: true, TypeKind: TypeKind.Struct } => "record struct",
         INamedTypeSymbol { IsRecord: true } => "record",
         INamedTypeSymbol type => type.TypeKind switch

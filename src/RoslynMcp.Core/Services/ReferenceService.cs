@@ -138,12 +138,22 @@ public sealed class ReferenceService(ISolutionProvider solutionProvider, ISymbol
             derived.UnionWith(await SymbolFinder.FindDerivedClassesAsync(type, solution, transitive: true, cancellationToken: cancellationToken).ConfigureAwait(false));
         }
 
+        ClosedHierarchy? closed = null;
+        if (type.IsClosed)
+        {
+            var info = type.GetClosedDerivedTypeInfo(cancellationToken);
+            closed = new ClosedHierarchy(info.ClosedDerivedTypes.Select(t => t.ToDisplayString()).Order(StringComparer.Ordinal).ToArray(), info.IsComplete);
+        }
+
         SymbolSummary Map(ISymbol s) => SymbolMapper.ToSummary(s, solution);
         return new TypeHierarchy(
             Map(type),
             bases.Select(Map).ToArray(),
             type.AllInterfaces.Select(Map).ToArray(),
-            derived.Select(Map).OrderBy(s => s.DisplayName, StringComparer.Ordinal).ToArray());
+            derived.Select(Map).OrderBy(s => s.DisplayName, StringComparer.Ordinal).ToArray())
+        {
+            ClosedHierarchy = closed,
+        };
     }
 
     private static async Task AddMemberImplementationsAsync(ISymbol member, Solution solution, HashSet<ISymbol> found, CancellationToken cancellationToken)

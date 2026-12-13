@@ -64,7 +64,7 @@ public sealed class SolutionChangeApplier(IWorkspaceManager workspace, IFileSyst
         foreach (var id in addedIds)
         {
             var document = changed.GetDocument(id)!;
-            var path = document.FilePath ?? Path.Combine(Path.GetDirectoryName(document.Project.FilePath)!, Path.Combine([.. document.Folders, document.Name]));
+            var path = document.FilePath ?? Path.Combine([Path.GetDirectoryName(document.Project.FilePath)!, .. document.Folders, document.Name]);
             added.TryAdd(path, (await document.GetTextAsync(cancellationToken).ConfigureAwait(false)).ToString());
         }
 

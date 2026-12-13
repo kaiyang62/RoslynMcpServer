@@ -18,7 +18,7 @@ public sealed class WorkspaceTools(IWorkspaceManager workspace, ILogger<Workspac
         ToolGuard.RunAsync(logger, () => append ? workspace.AddAsync(path, cancellationToken) : workspace.LoadAsync(path, cancellationToken));
 
     [McpServerTool(Name = "get_workspace_info", Title = "Workspace info", ReadOnly = true, Idempotent = true, OpenWorld = false)]
-    [Description("Lists the loaded projects (style, target framework, references, document count) and load warnings such as unresolved references.")]
+    [Description("Lists the loaded projects (style, target framework, C# version, explicit runtime-async flag, references, document count) and load warnings such as unresolved references.")]
     public Task<WorkspaceSummary> GetWorkspaceInfoAsync(CancellationToken cancellationToken) =>
         ToolGuard.RunAsync(logger, async () =>
         {

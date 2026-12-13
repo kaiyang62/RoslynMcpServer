@@ -18,7 +18,7 @@ public sealed class SymbolTools(ISymbolSearchService search, ISymbolNavigationSe
     [Description("Finds type and member declarations by name across the solution. Matches substrings and camel-case humps ('OrdSvc' finds 'OrderService'). Use instead of grep to locate a class, method or property; returns file and line.")]
     public Task<IReadOnlyList<SymbolSummary>> SearchSymbolsAsync(
         [Description("Name or part of a name.")] string query,
-        [Description("Optional kind filter: class, interface, struct, record, enum, delegate, method, property, field, event, constructor, type (any type) or member (any member).")] string? kind = null,
+        [Description("Optional kind filter: class, interface, struct, record, union, enum, delegate, method, property, field, event, constructor, type (any type) or member (any member).")] string? kind = null,
         [Description("Maximum results (default 30).")] int limit = 30,
         CancellationToken cancellationToken = default) =>
         ToolGuard.RunAsync(logger, () => search.SearchAsync(query, kind, limit, cancellationToken));
@@ -34,7 +34,7 @@ public sealed class SymbolTools(ISymbolSearchService search, ISymbolNavigationSe
         ToolGuard.RunAsync(logger, () => navigation.GetDefinitionsAsync(new SymbolQuery(symbolName, filePath, line, column), cancellationToken));
 
     [McpServerTool(Name = "get_symbol_info", Title = "Symbol info", ReadOnly = true, Idempotent = true, OpenWorld = false)]
-    [Description("Describes a symbol: kind, signature, accessibility, modifiers, type, base types/interfaces, XML doc summary and declaration locations. Works for framework and NuGet symbols too.")]
+    [Description("Returns a symbol's kind, signature, accessibility, modifiers, type, base types/interfaces, union case types, XML doc summary and declaration locations. Works for framework and NuGet symbols too.")]
     public Task<IReadOnlyList<SymbolDetails>> GetSymbolInfoAsync(
         [Description(SymbolNameDescription)] string? symbolName = null,
         [Description(FilePathDescription)] string? filePath = null,

@@ -15,10 +15,26 @@ public static class CompilationSettings
             documentationMode: DocumentationMode.Parse,
             preprocessorSymbols: project.DefineConstants);
 
+        var features = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var interceptors = OptInGenerators.InterceptorNamespaces(project);
-        return interceptors.Count == 0
-            ? options
-            : options.WithFeatures([new KeyValuePair<string, string>("InterceptorsNamespaces", string.Join(';', interceptors))]);
+        if (interceptors.Count > 0)
+        {
+            features["InterceptorsNamespaces"] = string.Join(';', interceptors);
+        }
+
+        // Only opt in when the analysed project requests it, independently of the server build.
+        if (project.GetProperty("Features") is { } flags)
+        {
+            foreach (var flag in flags.Split([';', ',', ' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (flag.StartsWith("runtime-async=", StringComparison.OrdinalIgnoreCase))
+                {
+                    features["runtime-async"] = flag["runtime-async=".Length..];
+                }
+            }
+        }
+
+        return features.Count == 0 ? options : options.WithFeatures(features);
     }
 
     public static CSharpCompilationOptions CreateCompilationOptions(ProjectDefinition project)
