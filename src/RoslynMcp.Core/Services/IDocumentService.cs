@@ -16,7 +16,9 @@ public sealed record DiagnosticsRequest(
     int Limit = 200,
     bool IncludeAnalyzers = false,
     bool IncludeCodeStyle = false,
-    IReadOnlyList<string>? DiagnosticIds = null);
+    IReadOnlyList<string>? DiagnosticIds = null,
+    int Offset = 0,
+    bool IncludeSource = true);
 
 public interface IDocumentService
 {

@@ -44,16 +44,51 @@ public sealed class McpServerEndToEndTests : IAsyncLifetime
 
         Assert.Equal(
             [
-                "analyze_flow", "apply_code_action", "change_signature", "extract_interface", "find_callers", "find_implementations",
-                "find_references", "find_unused_symbols", "fix_all", "format_document", "get_call_graph", "get_code_actions",
-                "get_complexity_metrics", "get_diagnostics", "get_document_outline", "get_generated_code", "get_symbol_info",
+                "analyze_flow", "analyze_impact", "apply_code_action", "batch_query", "change_signature", "extract_interface", "find_callers", "find_implementations",
+                "find_references", "find_tests", "find_unused_symbols", "fix_all", "format_document", "get_call_graph", "get_code_actions",
+                "get_complexity_metrics", "get_diagnostics", "get_document_outline", "get_generated_code", "get_project_dependencies", "get_semantic_context", "get_symbol_info",
                 "get_symbol_source", "get_type_hierarchy", "get_type_members", "get_workspace_info", "go_to_definition", "load_solution",
-                "organize_usings", "refresh_workspace", "rename_symbol", "resolve_stack_trace", "search_symbols",
+                "organize_usings", "refresh_workspace", "rename_symbol", "resolve_stack_trace", "search_symbols", "validate_changes",
             ],
             tools.Select(t => t.Name).Order());
         string[] writers = ["apply_code_action", "change_signature", "extract_interface", "fix_all", "format_document", "organize_usings", "rename_symbol"];
         Assert.All(tools, t => Assert.Equal(!writers.Contains(t.Name), t.ProtocolTool.Annotations?.ReadOnlyHint));
         Assert.Contains("search_symbols", Client.ServerInstructions, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task PlanningTools_OverStdio_InspectAndValidateWithoutWriting()
+    {
+        var file = Path.Combine(_root, "legacy", "Legacy.Lib", "Calculator.cs");
+        var original = await File.ReadAllTextAsync(file, Ct);
+        var info = Text(await CallAsync("batch_query", new()
+        {
+            ["symbols"] = new[] { "Calculator.Add", "DoesNotExist", "Calculator.Multiply" },
+            ["detailLevel"] = "compact",
+        }));
+        Assert.Contains("Calculator.Add", info, StringComparison.Ordinal);
+        Assert.Contains("\"error\"", info, StringComparison.Ordinal);
+        Assert.Contains("Calculator.Multiply", info, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"assembly\"", info, StringComparison.Ordinal);
+        var graph = Text(await CallAsync("get_project_dependencies", new() { ["projectName"] = "Legacy.Lib" }));
+        Assert.Contains("Modern.Shared(netstandard2.0)", graph, StringComparison.Ordinal);
+        Assert.Contains("Legacy.App", graph, StringComparison.Ordinal);
+        var context = Text(await CallAsync("get_semantic_context", new() { ["filePath"] = file, ["line"] = 11, ["column"] = 20 }));
+        Assert.Contains("\"kind\":\"parameter\"", context, StringComparison.Ordinal);
+        var impact = Text(await CallAsync("analyze_impact", new() { ["symbolName"] = "Calculator.Add", ["changeKind"] = "delete" }));
+        Assert.Contains("Legacy.App", impact, StringComparison.Ordinal);
+        Assert.Contains("\"riskLevel\":\"high\"", impact, StringComparison.Ordinal);
+        var tests = Text(await CallAsync("find_tests", new() { ["symbolName"] = "Calculator.Add" }));
+        Assert.Contains("\"tests\":[]", tests, StringComparison.Ordinal);
+
+        var result = Text(await CallAsync("validate_changes", new()
+        {
+            ["changes"] = new[] { new { filePath = file, newText = original.Replace("return a + b;", "return missing;", StringComparison.Ordinal) } },
+        }));
+        Assert.Contains("\"valid\":false", result, StringComparison.Ordinal);
+        Assert.Contains("CS0103", result, StringComparison.Ordinal);
+        Assert.Equal(original, await File.ReadAllTextAsync(file, Ct));
+        Assert.Contains("\"errorCount\":0", Text(await CallAsync("get_diagnostics", new())), StringComparison.Ordinal);
     }
 
     [Fact]

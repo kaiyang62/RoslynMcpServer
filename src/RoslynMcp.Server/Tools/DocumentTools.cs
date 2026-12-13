@@ -26,6 +26,8 @@ public sealed class DocumentTools(IDocumentService documents, ILogger<DocumentTo
         [Description("Also run code analyzers (CA rules, analyzer packages; slower than compiler-only).")] bool includeAnalyzers = false,
         [Description("Also run the IDE code-style analyzers (IDExxxx) even if the project does not enforce them in build.")] bool includeCodeStyle = false,
         [Description("Only report these diagnostic IDs, e.g. [\"CA1822\", \"IDE0005\"].")] string[]? diagnosticIds = null,
+        [Description("Skip this many matching diagnostics.")] int offset = 0,
+        [Description("Include the source line in each location.")] bool includeSource = true,
         CancellationToken cancellationToken = default) =>
-        ToolGuard.RunAsync(logger, () => documents.GetDiagnosticsAsync(new DiagnosticsRequest(filePath, projectName, minimumSeverity, limit, includeAnalyzers, includeCodeStyle, diagnosticIds), cancellationToken));
+        ToolGuard.RunAsync(logger, () => documents.GetDiagnosticsAsync(new DiagnosticsRequest(filePath, projectName, minimumSeverity, limit, includeAnalyzers, includeCodeStyle, diagnosticIds, offset, includeSource), cancellationToken));
 }

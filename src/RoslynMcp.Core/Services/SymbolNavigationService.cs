@@ -18,26 +18,88 @@ public sealed partial class SymbolNavigationService(ISolutionProvider solutionPr
         return symbols.Select(s => SymbolMapper.ToSummary(s, solution)).ToArray();
     }
 
-    public async Task<IReadOnlyList<SymbolDetails>> GetSymbolInfoAsync(SymbolQuery query, CancellationToken cancellationToken)
+    public Task<IReadOnlyList<SymbolDetails>> GetSymbolInfoAsync(SymbolQuery query, CancellationToken cancellationToken) =>
+        GetSymbolInfoAsync(query, new SymbolOutput(), cancellationToken);
+
+    public async Task<IReadOnlyList<SymbolDetails>> GetSymbolInfoAsync(SymbolQuery query, SymbolOutput output, CancellationToken cancellationToken)
     {
+        output.Validate();
         var (solution, symbols) = await ResolveAsync(query, cancellationToken).ConfigureAwait(false);
-        return symbols.Select(s => new SymbolDetails(
-            SymbolMapper.ToSummary(s, solution),
-            FormatAccessibility(s.DeclaredAccessibility),
-            Modifiers(s),
-            Summary(s.GetDocumentationCommentXml(cancellationToken: cancellationToken)),
-            TypeOf(s),
-            BaseTypes(s))
+        return await DescribeAsync(solution, symbols, output, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<BatchSymbolResult>> BatchQueryAsync(string[] symbols, SymbolOutput output, CancellationToken cancellationToken)
+    {
+        output.Validate();
+        ArgumentNullException.ThrowIfNull(symbols);
+        if (symbols.Length is < 1 or > 50)
         {
-            UnionCaseTypes = s is INamedTypeSymbol { IsUnion: true } union
-                ? union.UnionCaseTypes.Select(t => t.ToDisplayString()).ToArray()
-                : null,
-        }).ToArray();
+            throw new ArgumentException("Supply 1 to 50 symbol names.", nameof(symbols));
+        }
+
+        var solution = await solutionProvider.GetSolutionAsync(cancellationToken).ConfigureAwait(false);
+        var cache = new Dictionary<string, BatchSymbolResult>(StringComparer.Ordinal);
+        var results = new List<BatchSymbolResult>();
+        foreach (var name in symbols)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var key = name ?? string.Empty;
+            if (!cache.TryGetValue(key, out var result))
+            {
+                try
+                {
+                    var matches = await resolver.ResolveAsync(solution, new SymbolQuery(key), cancellationToken).ConfigureAwait(false);
+                    var details = await DescribeAsync(solution, matches, output, cancellationToken).ConfigureAwait(false);
+                    result = new BatchSymbolResult(key, details, matches.Count, matches.Count - output.Offset > output.Limit);
+                }
+                catch (Exception ex) when (ex is SymbolNotFoundException or ArgumentException)
+                {
+                    result = new BatchSymbolResult(key, [], 0, false, ex.Message);
+                }
+
+                cache.Add(key, result);
+            }
+
+            results.Add(result);
+        }
+
+        return results;
+    }
+
+    private static async Task<List<SymbolDetails>> DescribeAsync(Solution solution, IReadOnlyList<ISymbol> symbols, SymbolOutput output, CancellationToken cancellationToken)
+    {
+        var results = new List<SymbolDetails>();
+        var summaryOptions = output with { IncludeSource = false };
+        foreach (var s in symbols.OrderBy(s => s.ToDisplayString(), StringComparer.Ordinal).Skip(output.Offset).Take(output.Limit))
+        {
+            var summary = SymbolMapper.ToSummary(s, solution, summaryOptions);
+            results.Add(new SymbolDetails(
+                summary,
+                FormatAccessibility(s.DeclaredAccessibility), Modifiers(s),
+                (output.IncludeDocumentation ?? !output.Compact) ? Summary(s.GetDocumentationCommentXml(cancellationToken: cancellationToken)) : null,
+                TypeOf(s), BaseTypes(s))
+            {
+                UnionCaseTypes = s is INamedTypeSymbol { IsUnion: true } union ? union.UnionCaseTypes.Select(t => t.ToDisplayString()).ToArray() : null,
+                Source = (output.IncludeSource ?? output.Full) && !summary.IsFromMetadata
+                    ? (await SourcesAsync(solution, [s], cancellationToken).ConfigureAwait(false)).Select(source => source.Text).ToArray()
+                    : null,
+            });
+        }
+
+        return results;
     }
 
     public async Task<IReadOnlyList<SymbolSource>> GetSymbolSourceAsync(SymbolQuery query, CancellationToken cancellationToken)
     {
         var (solution, symbols) = await ResolveAsync(query, cancellationToken).ConfigureAwait(false);
+        var sources = await SourcesAsync(solution, symbols, cancellationToken).ConfigureAwait(false);
+        return sources.Count > 0
+            ? sources
+            : throw new SymbolNotFoundException($"'{query}' is defined in {symbols[0].ContainingAssembly?.Name ?? "metadata"}; no source is available.");
+    }
+
+    private static async Task<List<SymbolSource>> SourcesAsync(Solution solution, IReadOnlyList<ISymbol> symbols, CancellationToken cancellationToken)
+    {
         var sources = new List<SymbolSource>();
         foreach (var symbol in symbols)
         {
@@ -60,13 +122,15 @@ public sealed partial class SymbolNavigationService(ISolutionProvider solutionPr
             }
         }
 
-        return sources.Count > 0
-            ? sources
-            : throw new SymbolNotFoundException($"'{query}' is defined in {symbols[0].ContainingAssembly?.Name ?? "metadata"}; no source is available.");
+        return sources;
     }
 
-    public async Task<TypeMembers> GetTypeMembersAsync(SymbolQuery query, bool includeInherited, CancellationToken cancellationToken)
+    public Task<TypeMembers> GetTypeMembersAsync(SymbolQuery query, bool includeInherited, CancellationToken cancellationToken) =>
+        GetTypeMembersAsync(query, includeInherited, new SymbolOutput(Limit: int.MaxValue), cancellationToken);
+
+    public async Task<TypeMembers> GetTypeMembersAsync(SymbolQuery query, bool includeInherited, SymbolOutput output, CancellationToken cancellationToken)
     {
+        output.Validate();
         var (solution, symbols) = await ResolveAsync(query, cancellationToken).ConfigureAwait(false);
         var type = symbols.Select(s => s as INamedTypeSymbol ?? s.ContainingType).FirstOrDefault(t => t is not null)
             ?? throw new SymbolNotFoundException($"'{query}' is not a type.");
@@ -92,14 +156,14 @@ public sealed partial class SymbolNavigationService(ISolutionProvider solutionPr
         }
 
         return new TypeMembers(
-            SymbolMapper.ToSummary(type, solution),
-            members.Select(m => new MemberInfo(
+            SymbolMapper.ToSummary(type, solution, output),
+            members.Skip(output.Offset).Take(output.Limit).Select(m => new MemberInfo(
                 m is IMethodSymbol { MethodKind: MethodKind.Constructor or MethodKind.StaticConstructor } ? m.ContainingType.Name : m.Name,
                 SymbolMapper.GetKind(m),
                 m.ToDisplayString(s_signatureFormat),
                 m.ContainingType.ToDisplayString(),
-                Summary(m.GetDocumentationCommentXml(cancellationToken: cancellationToken)),
-                m.Locations.FirstOrDefault(l => l.IsInSource) is { } location ? SymbolMapper.ToLocation(location) : null)).ToArray());
+                (output.IncludeDocumentation ?? !output.Compact) ? Summary(m.GetDocumentationCommentXml(cancellationToken: cancellationToken)) : null,
+                m.Locations.FirstOrDefault(l => l.IsInSource) is { } location ? SymbolMapper.ToLocation(location, output.IncludeSource ?? output.Full) : null)).ToArray());
     }
 
     private static readonly SymbolDisplayFormat s_signatureFormat = new(
@@ -202,7 +266,7 @@ public sealed partial class SymbolNavigationService(ISolutionProvider solutionPr
         return modifiers.ToArray();
     }
 
-    private static string? TypeOf(ISymbol symbol) => symbol switch
+    internal static string? TypeOf(ISymbol symbol) => symbol switch
     {
         IMethodSymbol method => method.ReturnType.ToDisplayString(),
         IPropertySymbol property => property.Type.ToDisplayString(),

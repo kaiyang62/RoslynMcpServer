@@ -25,4 +25,7 @@ public sealed record LoadedProject(
 }
 
 /// <summary>All projects reachable from one or more solutions, ordered so dependencies come first.</summary>
-public sealed record ProjectGraph(IReadOnlyList<string> RootPaths, IReadOnlyList<LoadedProject> Projects, IReadOnlyList<string> Warnings);
+public sealed record ProjectGraph(IReadOnlyList<string> RootPaths, IReadOnlyList<LoadedProject> Projects, IReadOnlyList<string> Warnings)
+{
+    public IReadOnlyList<string[]> Cycles { get; init; } = [];
+}

@@ -57,39 +57,48 @@ public sealed class DocumentService(ISolutionProvider solutionProvider, IFileSys
             var projects = request.ProjectName is { Length: > 0 } name ? FindProjects(solution, name) : solution.Projects.ToArray();
             foreach (var project in projects)
             {
-                var compilation = await project.GetCompilationAsync(cancellationToken).ConfigureAwait(false);
-                found.AddRange(compilation!.GetDiagnostics(cancellationToken).Select(d => (d, project.Name)));
-                if (runAnalyzers)
-                {
-                    var analyzerDiagnostics = await analyzers!.GetDiagnosticsAsync(project, null, null, request.IncludeCodeStyle, cancellationToken).ConfigureAwait(false);
-                    found.AddRange(analyzerDiagnostics.Select(d => (d, project.Name)));
-                }
+                var diagnostics = await ProjectDiagnosticsAsync(project, runAnalyzers ? analyzers : null, request.IncludeCodeStyle, cancellationToken).ConfigureAwait(false);
+                found.AddRange(diagnostics.Select(d => (d, project.Name)));
             }
         }
 
         var ids = request.DiagnosticIds is { Count: > 0 } wanted ? wanted.ToHashSet(StringComparer.OrdinalIgnoreCase) : null;
+        return Report(found.Where(f => f.Diagnostic.Severity >= minimum && !f.Diagnostic.IsSuppressed && (ids is null || ids.Contains(f.Diagnostic.Id))),
+            request.Limit, request.Offset, request.IncludeSource);
+    }
+
+    internal static async Task<IEnumerable<Diagnostic>> ProjectDiagnosticsAsync(Project project, IAnalyzerService? analyzers, bool includeCodeStyle, CancellationToken cancellationToken)
+    {
+        var compilation = await project.GetCompilationAsync(cancellationToken).ConfigureAwait(false);
+        var diagnostics = compilation!.GetDiagnostics(cancellationToken);
+        return analyzers is null ? diagnostics
+            : diagnostics.Concat(await analyzers.GetDiagnosticsAsync(project, null, null, includeCodeStyle, cancellationToken).ConfigureAwait(false));
+    }
+
+    internal static DiagnosticsReport Report(IEnumerable<(Diagnostic Diagnostic, string Project)> found, int limit, int offset, bool includeSource)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(offset);
 
         // The same diagnostic reported by several frameworks of one file is listed once, naming every project.
         var merged = found
-            .Where(f => f.Diagnostic.Severity >= minimum && !f.Diagnostic.IsSuppressed && (ids is null || ids.Contains(f.Diagnostic.Id)))
-            .GroupBy(f => (f.Diagnostic.Id, f.Diagnostic.Location.SourceTree?.FilePath, f.Diagnostic.Location.SourceSpan, Message: f.Diagnostic.GetMessage(CultureInfo.InvariantCulture)))
+            .GroupBy(f => (f.Diagnostic.Id, f.Diagnostic.Severity, f.Diagnostic.Location.SourceTree?.FilePath, f.Diagnostic.Location.SourceSpan, Message: f.Diagnostic.GetMessage(CultureInfo.InvariantCulture)))
             .Select(g => (Diagnostic: g.First().Diagnostic, Projects: g.Select(f => f.Project).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray()))
             .OrderByDescending(d => d.Diagnostic.Severity)
             .ThenBy(d => d.Diagnostic.Location.SourceTree?.FilePath, StringComparer.Ordinal)
             .ThenBy(d => d.Diagnostic.Location.SourceSpan.Start)
             .ToArray();
-        var limit = Math.Max(1, request.Limit);
+        limit = Math.Max(1, limit);
         return new DiagnosticsReport(
             merged.Count(d => d.Diagnostic.Severity == DiagnosticSeverity.Error),
             merged.Count(d => d.Diagnostic.Severity == DiagnosticSeverity.Warning),
             merged.Length,
-            merged.Take(limit).Select(d => new DiagnosticInfo(
+            merged.Skip(offset).Take(limit).Select(d => new DiagnosticInfo(
                 d.Diagnostic.Id,
                 d.Diagnostic.Severity.ToString(),
                 d.Diagnostic.GetMessage(CultureInfo.InvariantCulture),
-                d.Diagnostic.Location.IsInSource ? SymbolMapper.ToLocation(d.Diagnostic.Location, includeLineText: true) : null,
+                d.Diagnostic.Location.IsInSource ? SymbolMapper.ToLocation(d.Diagnostic.Location, includeLineText: includeSource) : null,
                 d.Projects)).ToArray(),
-            Truncated: merged.Length > limit);
+            Truncated: merged.Length - offset > limit);
     }
 
     private async Task<Document?> TryFindDocumentAsync(string fullPath, CancellationToken cancellationToken)

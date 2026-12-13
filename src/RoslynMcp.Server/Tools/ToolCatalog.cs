@@ -6,7 +6,7 @@ namespace RoslynMcp.Server.Tools;
 public static class ToolCatalog
 {
     public static IReadOnlyList<Type> ReadOnlyTools { get; } =
-        [typeof(WorkspaceTools), typeof(SymbolTools), typeof(ReferenceTools), typeof(DocumentTools), typeof(AnalysisTools)];
+        [typeof(WorkspaceTools), typeof(SymbolTools), typeof(ReferenceTools), typeof(DocumentTools), typeof(AnalysisTools), typeof(PlanningTools)];
 
     public static IReadOnlyList<Type> EditingTools { get; } = [typeof(EditTools)];
 

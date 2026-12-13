@@ -27,13 +27,87 @@ Each loaded project keeps its own compiler settings.
 
 ## Register with your agent
 
-Claude Code:
+Choose one setup below. Each client starts RoslynMcp over stdio. Replace the DLL path with the absolute
+path to the [Release build](#build) and the solution path with the `.sln`, `.slnx` or `.csproj` you want to
+analyse. On Windows, forward slashes work in JSON and TOML, for example `C:/src/App/App.slnx`.
+For read-only access, append `--readOnly true` to the server command or `"--readOnly", "true"` to `args`.
+
+### Codex
+
+Register the server with the [Codex CLI](https://developers.openai.com/codex/mcp/) and check the configuration.
+
+```bash
+codex mcp add roslyn -- dotnet "/abs/path/RoslynMcp.Server.dll" --solution "/abs/path/YourSolution.sln"
+codex mcp list
+```
+
+Alternatively, add this table to `~/.codex/config.toml` for your user or `.codex/config.toml` for a trusted
+project. In an interactive Codex session, use `/mcp` to check that `roslyn` is active.
+
+```toml
+[mcp_servers.roslyn]
+command = "dotnet"
+args = ["/abs/path/RoslynMcp.Server.dll", "--solution", "/abs/path/YourSolution.sln"]
+```
+
+### GitHub Copilot CLI
+
+The [Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers)
+stores this registration in `~/.copilot/mcp-config.json`.
+
+```bash
+copilot mcp add roslyn -- dotnet "/abs/path/RoslynMcp.Server.dll" --solution "/abs/path/YourSolution.sln"
+copilot mcp list
+```
+
+In an interactive session, run `/mcp get roslyn` to inspect the connection and available tools.
+For a repository-specific setup shared with VS Code, use the workspace file below instead.
+
+### GitHub Copilot in VS Code
+
+If you already registered `roslyn` with Copilot CLI on the same host, check **Chat: Open Customizations**
+→ **MCP Servers** before adding another entry. For a workspace-specific setup, create or merge the following
+into `.mcp.json` at the workspace root. This [Copilot configuration](https://code.visualstudio.com/docs/agents/reference/mcp-configuration)
+also works with Copilot CLI.
+
+```json
+{
+  "mcpServers": {
+    "roslyn": {
+      "type": "stdio",
+      "command": "dotnet",
+      "args": ["/abs/path/RoslynMcp.Server.dll", "--solution", "/abs/path/YourSolution.sln"],
+      "tools": ["*"]
+    }
+  }
+}
+```
+
+If you manage MCP servers through VS Code's `.vscode/mcp.json`, use this alternative. It resolves the
+solution relative to the open workspace.
+
+```json
+{
+  "servers": {
+    "roslyn": {
+      "type": "stdio",
+      "command": "dotnet",
+      "args": ["/abs/path/RoslynMcp.Server.dll", "--solution", "${workspaceFolder}/YourSolution.sln"]
+    }
+  }
+}
+```
+
+Open Copilot Chat, select **Agent**, and try the [connection check](#check-the-connection).
+Review any server trust prompts before starting the server.
+
+### Claude Code
 
 ```bash
 claude mcp add roslyn -- dotnet /abs/path/RoslynMcp.Server.dll --solution /abs/path/YourSolution.sln
 ```
 
-Any MCP client (`.mcp.json`, Claude Desktop, ...):
+### Other clients using `mcpServers`
 
 ```json
 {
@@ -45,6 +119,16 @@ Any MCP client (`.mcp.json`, Claude Desktop, ...):
   }
 }
 ```
+
+### Check the connection
+
+Ask your agent to run a read-only query.
+
+> Use the roslyn MCP server's get_workspace_info tool. List the loaded projects, target frameworks and any load warnings.
+
+Inspect the tool result to confirm it loaded the intended solution. Then try a symbol from your code.
+
+> Use analyze_impact on OrderService.CreateOrderAsync, then use find_tests to suggest tests to run.
 
 ## Choosing what to load
 
@@ -97,6 +181,66 @@ Identify a symbol by name (`OrderService`, `Shop.OrderService.Place`, `Place(int
 `M:Shop.OrderService.Place(System.Int32)`), or by `filePath` + 1-based `line` (+ optional `column`). Misspelled names
 get "did you mean" suggestions. Multi-targeted projects appear once per framework, e.g. `Lib(net48)` and
 `Lib(net8.0)`; passing `projectName: "Lib"` covers all of them.
+
+### Planning a change
+
+These queries work in read-only mode.
+
+| Tool | Use it to |
+|---|---|
+| `get_semantic_context` | Pass `filePath` with a 1-based `line` and `column`. Returns visible symbols, enclosing member, constraints, expression type, converted type and nullable flow per target framework. Set `includeExtensions` for extension methods on the expression. |
+| `get_project_dependencies` | Show direct dependencies and dependents for all projects or one `projectName`. Set `transitive` to follow all edges. The workspace-wide `cycles` list records project paths before the loader drops back edges. |
+| `analyze_impact` | Inspect affected projects and files, implementations, contracts, test counts and shortest inbound reference paths. Set `changeKind` to e.g. `delete`, `signature` or `returnType` for a risk estimate. |
+| `find_tests` | Find xUnit, NUnit and MSTest methods with one reference path and a suggested `dotnet test --filter` expression each. Use `includeIndirect: false` to exclude helpers. |
+| `validate_changes` | Compare compiler warnings and errors before and after replacing several loaded files in memory. Set `includeAnalyzers` to run project analyzers too. |
+
+`analyze_impact` and `find_tests` follow static references up to `depth` (default 3, maximum 10) and
+`maxNodes` (default 150, maximum 1000) per target. Counts include non-call uses such as property reads and
+method groups. If `nodeLimitReached` is true, increase `maxNodes` for a wider search. Otherwise,
+`truncated` means the next page is available via `offset`. The risk
+estimate flags cross-project changes, incomplete traversals, deletion of referenced symbols and contract changes
+as high risk. Reflection and runtime dispatch can change actual coverage. Confirm with the test runner.
+
+For `validate_changes`, pass complete file contents for each existing file. For example, to check a return type
+change together with its consumer, send
+
+```json
+{
+  "changes": [
+    { "filePath": "/repo/Lib/Api.cs", "newText": "public static class Api { public static long Count => 1L; }" },
+    { "filePath": "/repo/App/Use.cs", "newText": "class Use { long Read() => Api.Count; }" }
+  ],
+  "includeAffectedProjects": true
+}
+```
+
+The default checks all loaded copies of each file and downstream projects. `valid` means zero introduced
+errors. Check `introduced` and `resolved` separately for counts and locations. Diagnostic matching uses the
+project, file, containing declaration, diagnostic ID, severity, message and occurrence count. Moving code
+between declarations can report a resolved diagnostic and a new one.
+
+### Batch queries and response size
+
+Use `batch_query` for 1–50 symbol names, signatures or documentation IDs on a single workspace snapshot.
+Results preserve input order, including duplicates. A missing symbol has its own `error` entry.
+
+```json
+{
+  "symbols": ["OrderService", "IOrderRepository", "OrderController"],
+  "detailLevel": "compact",
+  "includeDocumentation": false,
+  "includeSource": false,
+  "limit": 5,
+  "offset": 0
+}
+```
+
+| Option | Applies to | Behaviour |
+|---|---|---|
+| `detailLevel` | `batch_query`, `get_symbol_info`, `get_type_members`, `search_symbols` | `compact` omits extra metadata and docs, `normal` preserves defaults, `full` adds source |
+| `includeDocumentation` | `batch_query`, `get_symbol_info`, `get_type_members` | Override the level's XML summary setting |
+| `includeSource` | The four detail-level tools plus `find_references`, `get_diagnostics`, `analyze_impact`, `validate_changes` | Include declaration text for batch and symbol info, or source lines for the others |
+| `offset`, `limit` | All queries in the previous row plus `find_tests` and `get_semantic_context` | Skip then take results after filtering. Paging is per input symbol, scope or diagnostic list. Batch and symbol info use the resolver's maximum of 25 matches per name. |
 
 ### Understanding code
 

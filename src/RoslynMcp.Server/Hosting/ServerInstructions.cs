@@ -6,6 +6,8 @@ internal static class ServerInstructions
         Roslyn-based C# code intelligence for .NET and .NET Framework solutions (SDK-style and legacy projects).
         Prefer these tools over grep/find and over running dotnet build or msbuild:
         - Locate code: search_symbols (by name), then get_document_outline or get_symbol_source instead of reading whole files.
+        - To inspect several symbols at once, call batch_query with symbols and detailLevel="compact". Use get_semantic_context for variables and types at a position.
+        - Before editing, check analyze_impact and get_project_dependencies. Run validate_changes with proposed file contents to check downstream diagnostics without writing. Use find_tests for candidate tests.
         - Understand usage: find_references (classified; filter with kinds such as write or invocation), find_callers, get_call_graph (multi-hop, outgoing or incoming), find_implementations, get_type_hierarchy, get_symbol_info.
         - After editing: get_diagnostics with filePath checks the edited file in memory in seconds; includeAnalyzers=true adds CA/NuGet analyzer warnings.
         - Change code semantically: rename_symbol, get_code_actions + apply_code_action (fixes and refactorings), organize_usings, format_document, fix_all (one diagnostic ID across a document/project/solution), change_signature, extract_interface. These refuse edits that would break compilation unless force=true, and support preview.

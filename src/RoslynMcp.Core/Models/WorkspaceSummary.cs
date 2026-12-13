@@ -34,3 +34,7 @@ public sealed record WorkspaceSummary(
     long LoadMilliseconds);
 
 public sealed record RefreshResult(int Changed, int Added, int Removed, bool Reloaded);
+
+public sealed record DependencyNode(string Project, string? FilePath, string[] Dependencies, string[] Dependents);
+
+public sealed record ProjectDependencies(DependencyNode[] Projects, bool Transitive, IReadOnlyList<string[]> Cycles);

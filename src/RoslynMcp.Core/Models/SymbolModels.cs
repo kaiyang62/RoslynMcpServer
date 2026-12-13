@@ -24,7 +24,11 @@ public sealed record SymbolDetails(
     IReadOnlyList<string> BaseTypes)
 {
     public IReadOnlyList<string>? UnionCaseTypes { get; init; }
+
+    public IReadOnlyList<string>? Source { get; init; }
 }
+
+public sealed record BatchSymbolResult(string Query, IReadOnlyList<SymbolDetails> Matches, int TotalCount, bool Truncated, string? Error = null);
 
 public sealed record SymbolSource(SymbolSummary Symbol, string FilePath, int StartLine, int EndLine, string Text);
 

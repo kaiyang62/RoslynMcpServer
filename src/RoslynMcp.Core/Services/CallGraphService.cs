@@ -67,7 +67,7 @@ public sealed class CallGraphService(ISolutionProvider solutionProvider, ISymbol
 
     private static string Key(ISymbol symbol) => symbol.GetDocumentationCommentId() ?? symbol.ToDisplayString();
 
-    private static ISymbol Normalize(ISymbol symbol)
+    internal static ISymbol Normalize(ISymbol symbol)
     {
         if (symbol is IMethodSymbol { ReducedFrom: { } reduced })
         {
@@ -80,18 +80,6 @@ public sealed class CallGraphService(ISolutionProvider solutionProvider, ISymbol
         }
 
         return symbol.OriginalDefinition;
-    }
-
-    /// <summary>Lambdas and local functions are reported as the member that contains them.</summary>
-    private static ISymbol ContainingMember(ISymbol symbol)
-    {
-        var current = symbol;
-        while (current is IMethodSymbol { MethodKind: MethodKind.AnonymousFunction or MethodKind.LocalFunction } && current.ContainingSymbol is not null)
-        {
-            current = current.ContainingSymbol;
-        }
-
-        return current;
     }
 
     private sealed class Walker(Solution solution, CallGraphRequest request, bool outgoing, CancellationToken cancellationToken)
@@ -261,7 +249,7 @@ public sealed class CallGraphService(ISolutionProvider solutionProvider, ISymbol
             {
                 foreach (var caller in await SymbolFinder.FindCallersAsync(target, solution, cancellationToken).ConfigureAwait(false))
                 {
-                    var member = Normalize(ContainingMember(caller.CallingSymbol));
+                    var member = Normalize(ReferenceService.ContainingMember(caller.CallingSymbol));
                     var site = caller.Locations.FirstOrDefault(l => l.IsInSource);
                     if (site is not null && seen.Add(Key(member)))
                     {
