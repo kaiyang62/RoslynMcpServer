@@ -27,13 +27,87 @@ Each loaded project keeps its own compiler settings.
 
 ## Register with your agent
 
-Claude Code:
+Choose one setup below. Each client starts RoslynMcp over stdio. Replace the DLL path with the absolute
+path to the [Release build](#build) and the solution path with the `.sln`, `.slnx` or `.csproj` you want to
+analyse. On Windows, forward slashes work in JSON and TOML, for example `C:/src/App/App.slnx`.
+For read-only access, append `--readOnly true` to the server command or `"--readOnly", "true"` to `args`.
+
+### Codex
+
+Register the server with the [Codex CLI](https://developers.openai.com/codex/mcp/) and check the configuration.
+
+```bash
+codex mcp add roslyn -- dotnet "/abs/path/RoslynMcp.Server.dll" --solution "/abs/path/YourSolution.sln"
+codex mcp list
+```
+
+Alternatively, add this table to `~/.codex/config.toml` for your user or `.codex/config.toml` for a trusted
+project. In an interactive Codex session, use `/mcp` to check that `roslyn` is active.
+
+```toml
+[mcp_servers.roslyn]
+command = "dotnet"
+args = ["/abs/path/RoslynMcp.Server.dll", "--solution", "/abs/path/YourSolution.sln"]
+```
+
+### GitHub Copilot CLI
+
+The [Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers)
+stores this registration in `~/.copilot/mcp-config.json`.
+
+```bash
+copilot mcp add roslyn -- dotnet "/abs/path/RoslynMcp.Server.dll" --solution "/abs/path/YourSolution.sln"
+copilot mcp list
+```
+
+In an interactive session, run `/mcp get roslyn` to inspect the connection and available tools.
+For a repository-specific setup shared with VS Code, use the workspace file below instead.
+
+### GitHub Copilot in VS Code
+
+If you already registered `roslyn` with Copilot CLI on the same host, check **Chat: Open Customizations**
+→ **MCP Servers** before adding another entry. For a workspace-specific setup, create or merge the following
+into `.mcp.json` at the workspace root. This [Copilot configuration](https://code.visualstudio.com/docs/agents/reference/mcp-configuration)
+also works with Copilot CLI.
+
+```json
+{
+  "mcpServers": {
+    "roslyn": {
+      "type": "stdio",
+      "command": "dotnet",
+      "args": ["/abs/path/RoslynMcp.Server.dll", "--solution", "/abs/path/YourSolution.sln"],
+      "tools": ["*"]
+    }
+  }
+}
+```
+
+If you manage MCP servers through VS Code's `.vscode/mcp.json`, use this alternative. It resolves the
+solution relative to the open workspace.
+
+```json
+{
+  "servers": {
+    "roslyn": {
+      "type": "stdio",
+      "command": "dotnet",
+      "args": ["/abs/path/RoslynMcp.Server.dll", "--solution", "${workspaceFolder}/YourSolution.sln"]
+    }
+  }
+}
+```
+
+Open Copilot Chat, select **Agent**, and try the [connection check](#check-the-connection).
+Review any server trust prompts before starting the server.
+
+### Claude Code
 
 ```bash
 claude mcp add roslyn -- dotnet /abs/path/RoslynMcp.Server.dll --solution /abs/path/YourSolution.sln
 ```
 
-Any MCP client (`.mcp.json`, Claude Desktop, ...):
+### Other clients using `mcpServers`
 
 ```json
 {
@@ -45,6 +119,16 @@ Any MCP client (`.mcp.json`, Claude Desktop, ...):
   }
 }
 ```
+
+### Check the connection
+
+Ask your agent to run a read-only query.
+
+> Use the roslyn MCP server's get_workspace_info tool. List the loaded projects, target frameworks and any load warnings.
+
+Inspect the tool result to confirm it loaded the intended solution. Then try a symbol from your code.
+
+> Use analyze_impact on OrderService.CreateOrderAsync, then use find_tests to suggest tests to run.
 
 ## Choosing what to load
 
