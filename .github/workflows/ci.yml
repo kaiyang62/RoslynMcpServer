@@ -1,0 +1,46 @@
+name: Build and test
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    # The integration tests need .NET Framework reference assemblies for legacy projects.
+    runs-on: windows-2025
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up .NET SDKs
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+          # The mixed-solution test fixture also uses the .NET 8 reference pack.
+          dotnet-version: 8.0.x
+
+      - name: Restore dependencies
+        run: dotnet restore RoslynMcp.slnx
+
+      - name: Build
+        run: dotnet build RoslynMcp.slnx --configuration Release --no-restore
+
+      - name: Test
+        run: dotnet test RoslynMcp.slnx --configuration Release --no-build --logger trx
+
+      - name: Upload test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results
+          path: tests/*/TestResults/*.trx
+          if-no-files-found: warn
+          retention-days: 7
