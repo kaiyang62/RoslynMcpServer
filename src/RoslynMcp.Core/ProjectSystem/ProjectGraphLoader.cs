@@ -58,7 +58,8 @@ public sealed class ProjectGraphLoader(
 
         DiscoverReferencedProjects(state);
         var linked = state.Definitions.Values.Select(d => LinkWithInnerBuilds(d, state)).ToList();
-        return new ProjectGraph(rootPaths, SortTopologically(linked, state.Warnings), state.Warnings);
+        var cycles = new List<string[]>();
+        return new ProjectGraph(rootPaths, SortTopologically(linked, state.Warnings, cycles), state.Warnings) { Cycles = cycles };
     }
 
     private void LoadClosure(string projectPath, LoadState state)
@@ -200,12 +201,13 @@ public sealed class ProjectGraphLoader(
         return candidates.OrderByDescending(c => PathProximity.CommonPrefixLength(c.FilePath, near)).ThenBy(c => c.FilePath, StringComparer.Ordinal).First();
     }
 
-    private static List<LoadedProject> SortTopologically(List<LoadedProject> projects, List<string> warnings)
+    private static List<LoadedProject> SortTopologically(List<LoadedProject> projects, List<string> warnings, List<string[]> cycles)
     {
         var byPath = projects.ToDictionary(p => p.Definition.FilePath, PathUtilities.Comparer);
         var ordered = new List<LoadedProject>();
         var visited = new HashSet<string>(PathUtilities.Comparer);
-        var inProgress = new HashSet<string>(PathUtilities.Comparer);
+        var inProgress = new Dictionary<string, int>(PathUtilities.Comparer);
+        var stack = new List<string>();
 
         void Visit(LoadedProject project)
         {
@@ -215,12 +217,14 @@ public sealed class ProjectGraphLoader(
                 return;
             }
 
-            inProgress.Add(path);
+            inProgress.Add(path, stack.Count);
+            stack.Add(path);
             var kept = new List<string>();
             foreach (var reference in project.ProjectReferences)
             {
-                if (inProgress.Contains(reference))
+                if (inProgress.TryGetValue(reference, out var start))
                 {
+                    cycles.Add([.. stack.Skip(start), reference]);
                     warnings.Add($"Project reference cycle detected: {project.Definition.Name} -> {Path.GetFileNameWithoutExtension(reference)}; the reference was ignored.");
                     continue;
                 }
@@ -230,6 +234,7 @@ public sealed class ProjectGraphLoader(
             }
 
             inProgress.Remove(path);
+            stack.RemoveAt(stack.Count - 1);
             ordered.Add(project with
             {
                 ProjectReferences = kept,

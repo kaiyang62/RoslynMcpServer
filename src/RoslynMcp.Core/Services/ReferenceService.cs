@@ -11,8 +11,9 @@ public sealed class ReferenceService(ISolutionProvider solutionProvider, ISymbol
     public Task<IReadOnlyList<SymbolReferences>> FindReferencesAsync(SymbolQuery query, int limit, CancellationToken cancellationToken) =>
         FindReferencesAsync(query, limit, null, cancellationToken);
 
-    public async Task<IReadOnlyList<SymbolReferences>> FindReferencesAsync(SymbolQuery query, int limit, IReadOnlyCollection<string>? kinds, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<SymbolReferences>> FindReferencesAsync(SymbolQuery query, int limit, IReadOnlyCollection<string>? kinds, CancellationToken cancellationToken, int offset = 0, bool includeSource = true)
     {
+        ArgumentOutOfRangeException.ThrowIfNegative(offset);
         var wanted = kinds is { Count: > 0 } ? ValidateKinds(kinds) : null;
         var (solution, symbols) = await ResolveAsync(query, cancellationToken).ConfigureAwait(false);
         var results = new List<SymbolReferences>();
@@ -32,8 +33,8 @@ public sealed class ReferenceService(ISolutionProvider solutionProvider, ISymbol
             results.Add(new SymbolReferences(
                 SymbolMapper.ToSummary(symbol, solution),
                 locations.Length,
-                selected.Take(Math.Max(1, limit)).Select(l => ToReference(l.Location, l.Kind)).ToArray(),
-                Truncated: selected.Length > limit)
+                selected.Skip(offset).Take(Math.Max(1, limit)).Select(l => ToReference(l.Location, l.Kind, includeSource)).ToArray(),
+                Truncated: selected.Length - offset > Math.Max(1, limit))
             {
                 KindCounts = locations.GroupBy(l => l.Kind, StringComparer.Ordinal).OrderByDescending(g => g.Count()).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal),
             });
@@ -42,9 +43,9 @@ public sealed class ReferenceService(ISolutionProvider solutionProvider, ISymbol
         return results;
     }
 
-    private static ClassifiedReference ToReference(Location location, string kind)
+    private static ClassifiedReference ToReference(Location location, string kind, bool includeSource)
     {
-        var mapped = SymbolMapper.ToLocation(location, includeLineText: true);
+        var mapped = SymbolMapper.ToLocation(location, includeLineText: includeSource);
         return new ClassifiedReference(mapped.FilePath, mapped.Line, mapped.Column, mapped.EndLine, mapped.EndColumn, mapped.LineText, kind);
     }
 
@@ -60,6 +61,11 @@ public sealed class ReferenceService(ISolutionProvider solutionProvider, ISymbol
     public async Task<IReadOnlyList<SymbolSummary>> FindImplementationsAsync(SymbolQuery query, CancellationToken cancellationToken)
     {
         var (solution, symbols) = await ResolveAsync(query, cancellationToken).ConfigureAwait(false);
+        return await FindImplementationsAsync(solution, symbols, cancellationToken).ConfigureAwait(false);
+    }
+
+    internal static async Task<SymbolSummary[]> FindImplementationsAsync(Solution solution, IReadOnlyList<ISymbol> symbols, CancellationToken cancellationToken)
+    {
         var found = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
         foreach (var symbol in symbols)
         {
@@ -189,7 +195,7 @@ public sealed class ReferenceService(ISolutionProvider solutionProvider, ISymbol
     }
 
     /// <summary>Lambdas and local functions are reported as the member that contains them.</summary>
-    private static ISymbol ContainingMember(ISymbol symbol)
+    internal static ISymbol ContainingMember(ISymbol symbol)
     {
         var current = symbol;
         while (current is IMethodSymbol { MethodKind: MethodKind.AnonymousFunction or MethodKind.LocalFunction } && current.ContainingSymbol is not null)

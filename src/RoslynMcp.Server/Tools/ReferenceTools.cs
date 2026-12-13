@@ -18,8 +18,10 @@ public sealed class ReferenceTools(IReferenceService references, ICallGraphServi
         [Description(SymbolTools.ColumnDescription)] int? column = null,
         [Description("Maximum references returned per symbol (default 100); totalCount always gives the full count.")] int limit = 100,
         [Description("Only these kinds of reference, e.g. [\"write\", \"readwrite\"] or [\"invocation\"].")] string[]? kinds = null,
+        [Description("Skip this many references after filtering by kind.")] int offset = 0,
+        [Description("Include the referenced source lines.")] bool includeSource = true,
         CancellationToken cancellationToken = default) =>
-        ToolGuard.RunAsync(logger, () => references.FindReferencesAsync(new SymbolQuery(symbolName, filePath, line, column), limit, kinds, cancellationToken));
+        ToolGuard.RunAsync(logger, () => references.FindReferencesAsync(new SymbolQuery(symbolName, filePath, line, column), limit, kinds, cancellationToken, offset, includeSource));
 
     [McpServerTool(Name = "find_implementations", Title = "Find implementations", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("For an interface: implementing types. For a class: derived classes. For an interface/abstract/virtual member: implementations and overrides.")]

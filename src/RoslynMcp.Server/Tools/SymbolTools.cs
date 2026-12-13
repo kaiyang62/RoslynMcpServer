@@ -20,8 +20,11 @@ public sealed class SymbolTools(ISymbolSearchService search, ISymbolNavigationSe
         [Description("Name or part of a name.")] string query,
         [Description("Optional kind filter: class, interface, struct, record, union, enum, delegate, method, property, field, event, constructor, type (any type) or member (any member).")] string? kind = null,
         [Description("Maximum results (default 30).")] int limit = 30,
+        [Description("Skip this many matches.")] int offset = 0,
+        [Description("compact omits extra metadata, normal keeps it, full adds declaration lines.")] string detailLevel = "normal",
+        [Description("Override inclusion of declaration lines.")] bool? includeSource = null,
         CancellationToken cancellationToken = default) =>
-        ToolGuard.RunAsync(logger, () => search.SearchAsync(query, kind, limit, cancellationToken));
+        ToolGuard.RunAsync(logger, () => search.SearchAsync(query, kind, new SymbolOutput(detailLevel, null, includeSource, limit, offset), cancellationToken));
 
     [McpServerTool(Name = "go_to_definition", Title = "Go to definition", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("Returns where a symbol is declared (all parts of partial types). Identify the symbol by name, or by the position of a usage (filePath + line [+ column]).")]
@@ -40,8 +43,25 @@ public sealed class SymbolTools(ISymbolSearchService search, ISymbolNavigationSe
         [Description(FilePathDescription)] string? filePath = null,
         [Description(LineDescription)] int? line = null,
         [Description(ColumnDescription)] int? column = null,
+        [Description("compact omits docs and extra metadata, normal includes docs, full also includes source.")] string detailLevel = "normal",
+        [Description("Override documentation inclusion.")] bool? includeDocumentation = null,
+        [Description("Override source inclusion.")] bool? includeSource = null,
+        [Description("Maximum matches per symbol.")] int limit = 25,
+        [Description("Skip this many matches per symbol.")] int offset = 0,
         CancellationToken cancellationToken = default) =>
-        ToolGuard.RunAsync(logger, () => navigation.GetSymbolInfoAsync(new SymbolQuery(symbolName, filePath, line, column), cancellationToken));
+        ToolGuard.RunAsync(logger, () => navigation.GetSymbolInfoAsync(new SymbolQuery(symbolName, filePath, line, column), new SymbolOutput(detailLevel, includeDocumentation, includeSource, limit, offset), cancellationToken));
+
+    [McpServerTool(Name = "batch_query", Title = "Batch symbol info", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [Description("Looks up 1–50 symbol names on one snapshot. Returns get_symbol_info matches or an error per name in input order. Use compact for a quick overview.")]
+    public Task<IReadOnlyList<BatchSymbolResult>> BatchQueryAsync(
+        [Description("Symbol names, qualified signatures or documentation IDs.")] string[] symbols,
+        [Description("compact omits docs and extra metadata, normal includes docs, full also includes source.")] string detailLevel = "normal",
+        [Description("Override documentation inclusion.")] bool? includeDocumentation = null,
+        [Description("Override source inclusion.")] bool? includeSource = null,
+        [Description("Maximum matches per symbol.")] int limit = 25,
+        [Description("Skip this many matches per symbol.")] int offset = 0,
+        CancellationToken cancellationToken = default) =>
+        ToolGuard.RunAsync(logger, () => navigation.BatchQueryAsync(symbols, new SymbolOutput(detailLevel, includeDocumentation, includeSource, limit, offset), cancellationToken));
 
     [McpServerTool(Name = "get_type_members", Title = "Type members", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("Lists a type's members (constructors, methods, properties, fields, events) with C# signatures, doc summaries and locations. Works for framework and NuGet types, so you can see an API without decompiling. Given a member, uses its containing type.")]
@@ -51,8 +71,14 @@ public sealed class SymbolTools(ISymbolSearchService search, ISymbolNavigationSe
         [Description(LineDescription)] int? line = null,
         [Description(ColumnDescription)] int? column = null,
         [Description("Also list members inherited from base classes (except System.Object).")] bool includeInherited = false,
+        [Description("compact omits docs and source lines, normal includes docs, full also includes source.")] string detailLevel = "normal",
+        [Description("Override documentation inclusion.")] bool? includeDocumentation = null,
+        [Description("Override source line inclusion.")] bool? includeSource = null,
+        [Description("Maximum members.")] int? limit = null,
+        [Description("Skip this many members.")] int offset = 0,
         CancellationToken cancellationToken = default) =>
-        ToolGuard.RunAsync(logger, () => navigation.GetTypeMembersAsync(new SymbolQuery(symbolName, filePath, line, column), includeInherited, cancellationToken));
+        ToolGuard.RunAsync(logger, () => navigation.GetTypeMembersAsync(new SymbolQuery(symbolName, filePath, line, column), includeInherited,
+            new SymbolOutput(detailLevel, includeDocumentation, includeSource, limit ?? int.MaxValue, offset), cancellationToken));
 
     [McpServerTool(Name = "get_symbol_source", Title = "Symbol source", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("Returns the source code of just one declaration (a method, property, class...) with its line range, so you do not have to read the whole file.")]

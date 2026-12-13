@@ -81,6 +81,18 @@ public sealed class MultiTargetWorkspaceTests
     }
 
     [Fact]
+    public async Task ValidateChanges_ChecksBothFrameworksAndTheirConsumers()
+    {
+        var (_, _, manager) = await LoadAsync();
+        var service = new ChangeValidationService(manager, new AnalyzerService(new RoslynMcp.Core.Editing.CodeActionCatalog()));
+        var change = new ProposedChange(InMemoryFileSystem.PathOf("Shared/Api.cs"), SharedCode.Replace("Everywhere", "Renamed", StringComparison.Ordinal));
+        var result = await service.ValidateAsync([change], true, false, 100, 0, false, Ct);
+        Assert.Equal(["Legacy", "Modern", "Shared(net8.0)", "Shared(netstandard2.0)"], result.AffectedProjects);
+        Assert.Equal(2, result.Introduced.ErrorCount);
+        Assert.Equal(0, result.Resolved.ErrorCount);
+    }
+
+    [Fact]
     public async Task Search_FindsSymbolsFromEveryFramework()
     {
         var (_, _, manager) = await LoadAsync();

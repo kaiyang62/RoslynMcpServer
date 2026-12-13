@@ -12,21 +12,23 @@ public static class SymbolMapper
         memberOptions: SymbolDisplayMemberOptions.IncludeContainingType,
         genericsOptions: SymbolDisplayGenericsOptions.None);
 
-    public static SymbolSummary ToSummary(ISymbol symbol, Solution solution)
+    public static SymbolSummary ToSummary(ISymbol symbol, Solution solution, SymbolOutput? output = null)
     {
+        var compact = output?.Compact == true;
+        var includeSource = output is not null && (output.IncludeSource ?? output.Full);
         var sourceLocations = symbol.Locations.Where(l => l.IsInSource).ToArray();
         var project = sourceLocations.Select(l => solution.GetDocument(l.SourceTree)?.Project.Name).FirstOrDefault(n => n is not null);
         return new SymbolSummary(
             symbol.Name,
             GetKind(symbol),
             symbol.ToDisplayString(),
-            symbol.ContainingType?.ToDisplayString(),
-            symbol.ContainingNamespace is { IsGlobalNamespace: false } ns ? ns.ToDisplayString() : null,
+            compact ? null : symbol.ContainingType?.ToDisplayString(),
+            !compact && symbol.ContainingNamespace is { IsGlobalNamespace: false } ns ? ns.ToDisplayString() : null,
             project,
-            symbol.GetDocumentationCommentId(),
-            sourceLocations.Select(l => ToLocation(l)).ToArray(),
+            compact ? null : symbol.GetDocumentationCommentId(),
+            sourceLocations.Select(l => ToLocation(l, includeSource)).ToArray(),
             IsFromMetadata: sourceLocations.Length == 0,
-            symbol.ContainingAssembly?.Identity.GetDisplayName());
+            compact ? null : symbol.ContainingAssembly?.Identity.GetDisplayName());
     }
 
     public static SourceLocation ToLocation(Location location, bool includeLineText = false)

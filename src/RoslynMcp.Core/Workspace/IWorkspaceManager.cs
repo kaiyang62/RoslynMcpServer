@@ -6,6 +6,8 @@ public interface IWorkspaceManager : ISolutionProvider
 {
     WorkspaceSummary? Summary { get; }
 
+    Task<ProjectDependencies> GetProjectDependenciesAsync(string? projectName, bool transitive, CancellationToken cancellationToken);
+
     /// <summary>Loads one solution or project, or several separated by ';', replacing what is loaded.</summary>
     Task<WorkspaceSummary> LoadAsync(string path, CancellationToken cancellationToken);
 

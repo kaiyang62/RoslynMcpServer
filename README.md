@@ -98,6 +98,66 @@ Identify a symbol by name (`OrderService`, `Shop.OrderService.Place`, `Place(int
 get "did you mean" suggestions. Multi-targeted projects appear once per framework, e.g. `Lib(net48)` and
 `Lib(net8.0)`; passing `projectName: "Lib"` covers all of them.
 
+### Planning a change
+
+These queries work in read-only mode.
+
+| Tool | Use it to |
+|---|---|
+| `get_semantic_context` | Pass `filePath` with a 1-based `line` and `column`. Returns visible symbols, enclosing member, constraints, expression type, converted type and nullable flow per target framework. Set `includeExtensions` for extension methods on the expression. |
+| `get_project_dependencies` | Show direct dependencies and dependents for all projects or one `projectName`. Set `transitive` to follow all edges. The workspace-wide `cycles` list records project paths before the loader drops back edges. |
+| `analyze_impact` | Inspect affected projects and files, implementations, contracts, test counts and shortest inbound reference paths. Set `changeKind` to e.g. `delete`, `signature` or `returnType` for a risk estimate. |
+| `find_tests` | Find xUnit, NUnit and MSTest methods with one reference path and a suggested `dotnet test --filter` expression each. Use `includeIndirect: false` to exclude helpers. |
+| `validate_changes` | Compare compiler warnings and errors before and after replacing several loaded files in memory. Set `includeAnalyzers` to run project analyzers too. |
+
+`analyze_impact` and `find_tests` follow static references up to `depth` (default 3, maximum 10) and
+`maxNodes` (default 150, maximum 1000) per target. Counts include non-call uses such as property reads and
+method groups. If `nodeLimitReached` is true, increase `maxNodes` for a wider search. Otherwise,
+`truncated` means the next page is available via `offset`. The risk
+estimate flags cross-project changes, incomplete traversals, deletion of referenced symbols and contract changes
+as high risk. Reflection and runtime dispatch can change actual coverage. Confirm with the test runner.
+
+For `validate_changes`, pass complete file contents for each existing file. For example, to check a return type
+change together with its consumer, send
+
+```json
+{
+  "changes": [
+    { "filePath": "/repo/Lib/Api.cs", "newText": "public static class Api { public static long Count => 1L; }" },
+    { "filePath": "/repo/App/Use.cs", "newText": "class Use { long Read() => Api.Count; }" }
+  ],
+  "includeAffectedProjects": true
+}
+```
+
+The default checks all loaded copies of each file and downstream projects. `valid` means zero introduced
+errors. Check `introduced` and `resolved` separately for counts and locations. Diagnostic matching uses the
+project, file, containing declaration, diagnostic ID, severity, message and occurrence count. Moving code
+between declarations can report a resolved diagnostic and a new one.
+
+### Batch queries and response size
+
+Use `batch_query` for 1–50 symbol names, signatures or documentation IDs on a single workspace snapshot.
+Results preserve input order, including duplicates. A missing symbol has its own `error` entry.
+
+```json
+{
+  "symbols": ["OrderService", "IOrderRepository", "OrderController"],
+  "detailLevel": "compact",
+  "includeDocumentation": false,
+  "includeSource": false,
+  "limit": 5,
+  "offset": 0
+}
+```
+
+| Option | Applies to | Behaviour |
+|---|---|---|
+| `detailLevel` | `batch_query`, `get_symbol_info`, `get_type_members`, `search_symbols` | `compact` omits extra metadata and docs, `normal` preserves defaults, `full` adds source |
+| `includeDocumentation` | `batch_query`, `get_symbol_info`, `get_type_members` | Override the level's XML summary setting |
+| `includeSource` | The four detail-level tools plus `find_references`, `get_diagnostics`, `analyze_impact`, `validate_changes` | Include declaration text for batch and symbol info, or source lines for the others |
+| `offset`, `limit` | All queries in the previous row plus `find_tests` and `get_semantic_context` | Skip then take results after filtering. Paging is per input symbol, scope or diagnostic list. Batch and symbol info use the resolver's maximum of 25 matches per name. |
+
 ### Understanding code
 
 | Tool | Use it to |

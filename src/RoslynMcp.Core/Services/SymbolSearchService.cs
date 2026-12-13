@@ -8,8 +8,12 @@ namespace RoslynMcp.Core.Services;
 /// <inheritdoc cref="ISymbolSearchService"/>
 public sealed class SymbolSearchService(ISolutionProvider solutionProvider) : ISymbolSearchService
 {
-    public async Task<IReadOnlyList<SymbolSummary>> SearchAsync(string query, string? kind, int limit, CancellationToken cancellationToken)
+    public Task<IReadOnlyList<SymbolSummary>> SearchAsync(string query, string? kind, int limit, CancellationToken cancellationToken) =>
+        SearchAsync(query, kind, new SymbolOutput(Limit: Math.Max(1, limit)), cancellationToken);
+
+    public async Task<IReadOnlyList<SymbolSummary>> SearchAsync(string query, string? kind, SymbolOutput output, CancellationToken cancellationToken)
     {
+        output.Validate();
         ArgumentException.ThrowIfNullOrWhiteSpace(query);
         var solution = await solutionProvider.GetSolutionAsync(cancellationToken).ConfigureAwait(false);
         var symbols = await SymbolFinder.FindSourceDeclarationsWithPatternAsync(solution, query.Trim(), SymbolFilter.TypeAndMember, cancellationToken).ConfigureAwait(false);
@@ -21,8 +25,8 @@ public sealed class SymbolSearchService(ISolutionProvider solutionProvider) : IS
             .OrderBy(s => Rank(s.Name, query))
             .ThenBy(s => s.Name.Length)
             .ThenBy(s => s.ToDisplayString(), StringComparer.Ordinal)
-            .Take(Math.Max(1, limit))
-            .Select(s => SymbolMapper.ToSummary(s, solution))
+            .Skip(output.Offset).Take(output.Limit)
+            .Select(s => SymbolMapper.ToSummary(s, solution, output))
             .ToArray();
     }
 

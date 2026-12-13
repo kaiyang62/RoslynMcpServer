@@ -68,6 +68,9 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IStackTraceService, StackTraceService>();
         services.AddSingleton<ICodeAnalysisService, CodeAnalysisService>();
         services.AddSingleton<IFlowAnalysisService, FlowAnalysisService>();
+        services.AddSingleton<IChangeValidationService, ChangeValidationService>();
+        services.AddSingleton<ISemanticContextService, SemanticContextService>();
+        services.AddSingleton<IImpactService, ImpactService>();
 
         // Editing
         services.AddSingleton<ISolutionChangeApplier, SolutionChangeApplier>();

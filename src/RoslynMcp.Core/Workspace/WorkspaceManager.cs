@@ -6,6 +6,7 @@ using Microsoft.CodeAnalysis.Text;
 using RoslynMcp.Core.IO;
 using RoslynMcp.Core.Models;
 using RoslynMcp.Core.ProjectSystem;
+using RoslynMcp.Core.Services;
 
 namespace RoslynMcp.Core.Workspace;
 
@@ -59,7 +60,26 @@ public sealed class WorkspaceManager(
         }
     }
 
-    public async Task<Solution> GetSolutionAsync(CancellationToken cancellationToken)
+    public async Task<Solution> GetSolutionAsync(CancellationToken cancellationToken) =>
+        (await GetSnapshotAsync(cancellationToken).ConfigureAwait(false)).Solution;
+
+    public async Task<ProjectDependencies> GetProjectDependenciesAsync(string? projectName, bool transitive, CancellationToken cancellationToken)
+    {
+        var (solution, cycles) = await GetSnapshotAsync(cancellationToken).ConfigureAwait(false);
+        var graph = solution.GetProjectDependencyGraph();
+        var projects = string.IsNullOrWhiteSpace(projectName) ? solution.Projects : DocumentService.FindProjects(solution, projectName);
+        string[] Names(IEnumerable<ProjectId> ids) => ids.Select(id => solution.GetProject(id)!.Name).Order(StringComparer.Ordinal).ToArray();
+        var nodes = projects.OrderBy(p => p.Name, StringComparer.Ordinal).Select(p =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return new DependencyNode(p.Name, p.FilePath,
+                Names(transitive ? graph.GetProjectsThatThisProjectTransitivelyDependsOn(p.Id) : graph.GetProjectsThatThisProjectDirectlyDependsOn(p.Id)),
+                Names(transitive ? graph.GetProjectsThatTransitivelyDependOnThisProject(p.Id) : graph.GetProjectsThatDirectlyDependOnThisProject(p.Id)));
+        }).ToArray();
+        return new ProjectDependencies(nodes, transitive, cycles);
+    }
+
+    private async Task<(Solution Solution, IReadOnlyList<string[]> Cycles)> GetSnapshotAsync(CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -73,7 +93,7 @@ public sealed class WorkspaceManager(
                 Refresh(cancellationToken);
             }
 
-            return _state.Solution;
+            return (_state.Solution, _state.Cycles);
         }
         finally
         {
@@ -146,7 +166,7 @@ public sealed class WorkspaceManager(
             .Distinct(PathUtilities.Comparer)
             .ToDictionary(p => p, fileSystem.GetLastWriteTimeUtc, PathUtilities.Comparer);
         var summary = Summarize(graph.RootPaths, built, stopwatch.ElapsedMilliseconds);
-        return new LoadedState(graph.RootPaths, built, projectStamps, documentStamps, summary) { Solution = built.Solution };
+        return new LoadedState(graph.RootPaths, built, projectStamps, documentStamps, summary, graph.Cycles) { Solution = built.Solution };
     }
 
     private RefreshResult Refresh(CancellationToken cancellationToken)
@@ -278,7 +298,8 @@ public sealed class WorkspaceManager(
         BuiltWorkspace Built,
         Dictionary<string, DateTime> ProjectStamps,
         Dictionary<DocumentId, DateTime> DocumentStamps,
-        WorkspaceSummary Summary)
+        WorkspaceSummary Summary,
+        IReadOnlyList<string[]> Cycles)
     {
         public required Solution Solution { get; set; }
     }

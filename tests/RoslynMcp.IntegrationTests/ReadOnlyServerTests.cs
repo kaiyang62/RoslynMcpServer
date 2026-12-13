@@ -25,6 +25,8 @@ public sealed class ReadOnlyServerTests
             Assert.DoesNotContain(tools, t => t.Name is "rename_symbol" or "get_code_actions" or "apply_code_action" or "format_document" or "organize_usings"
                 or "fix_all" or "change_signature" or "extract_interface");
             Assert.Contains(tools, t => t.Name == "find_references");
+            Assert.Contains(tools, t => t.Name == "validate_changes");
+            Assert.Contains(tools, t => t.Name == "batch_query");
             Assert.All(tools, t => Assert.True(t.ProtocolTool.Annotations?.ReadOnlyHint));
         }
         finally
